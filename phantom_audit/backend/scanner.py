@@ -151,6 +151,11 @@ def scan_contract(solidity_code: str) -> dict:
     scan_results_for_stories = {"vulnerabilities": findings}
     try:
         exploit_stories = generate_all_stories(scan_results_for_stories, solidity_code)
+        # Attach stories back to the findings dicts for the frontend to consume
+        story_map = {s["vulnerability"]["name"]: s["story"] for s in exploit_stories}
+        for f in findings:
+            if f["name"] in story_map:
+                f["exploit_story"] = story_map[f["name"]]
     except Exception as exc:
         exploit_stories = []
         tool_errors["exploit_story"] = str(exc)
