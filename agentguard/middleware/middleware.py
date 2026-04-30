@@ -1,4 +1,6 @@
-# middleware/middleware.py
+# middleware/middleware.py — Universal HITL model
+# ALL transactions go to jail pending human approval.
+# Safe ones show as PENDING_APPROVAL; flagged ones show as FLAGGED.
 
 from middleware.rules_engine import check_hard_rules
 from middleware.anomaly_detector import check_anomaly
@@ -6,29 +8,28 @@ from middleware.intent_classifier import check_intent
 from middleware.transaction_history import add_transaction, get_history
 from datetime import datetime
 
-# stores all flagged transactions for the dashboard to display
+# stores ALL intercepted transactions (safe + flagged)
 _flagged_transactions = []
 
-# stores all processed transactions for dashboard history view
+# stores resolved/approved transactions for transaction feed
 _all_transactions = []
 
 
 def intercept(action: dict) -> dict:
     """
-    Master interceptor function.
-    Every action the agent attempts must pass through here.
-    
-    Receives an action dictionary.
-    Returns a result dictionary with full details of what happened.
-    
-    This is the only function the agent calls.
+    Master interceptor — Universal HITL Model.
+    Every action passes through L1 → L2 → L3.
+    Regardless of outcome, transaction goes to jail for human review.
+
+    final_verdict options:
+      "PENDING_APPROVAL" — all layers passed, safe, awaiting human click
+      "FLAGGED"          — a layer blocked it, awaiting human decision
     """
 
     print(f"\n{'='*60}")
-    print(f"[AgentGuard] Intercepting action: {action.get('function', 'unknown')}")
+    print(f"[AgentGuard] Intercepting: {action.get('function', 'unknown')}")
     print(f"{'='*60}")
 
-    # build a result object we will fill in as we go
     result = {
         "timestamp": datetime.now().isoformat(),
         "action": action,
@@ -38,163 +39,112 @@ def intercept(action: dict) -> dict:
         "final_verdict": None,
         "risk_score": 0,
         "reason": None,
-        "flagged_by": None
+        "flagged_by": None,
+        "alert_type": "safe",   # overwritten to "flagged" if any layer blocks
+        "layers_run": [],
     }
 
     # ══════════════════════════════════════════════════
     # LAYER 1 — HARD RULES
     # ══════════════════════════════════════════════════
-    print(f"[Layer 1] Running hard rules check...")
-
+    print("[Layer 1] Running hard rules check...")
     l1_verdict, l1_reason = check_hard_rules(action)
     result["layer1"] = {"verdict": l1_verdict, "reason": l1_reason}
-
-    print(f"[Layer 1] Result: {l1_verdict} — {l1_reason}")
+    result["layers_run"].append("L1")
+    print(f"[Layer 1] {l1_verdict} — {l1_reason}")
 
     if l1_verdict == "BLOCKED":
         result["final_verdict"] = "FLAGGED"
         result["reason"] = l1_reason
-        result["flagged_by"] = "Layer 1 — Hard Rules"
+        result["flagged_by"] = "layer1"
+        result["alert_type"] = "flagged"
         result["risk_score"] = 100
-
-        # send to jail
         _send_to_jail(result)
         return result
 
     # ══════════════════════════════════════════════════
     # LAYER 2 — ANOMALY DETECTION
     # ══════════════════════════════════════════════════
-    print(f"[Layer 2] Running anomaly detection...")
-
+    print("[Layer 2] Running anomaly detection...")
     l2_verdict, l2_score, l2_reason = check_anomaly(action)
-    result["layer2"] = {
-        "verdict": l2_verdict,
-        "risk_score": l2_score,
-        "reason": l2_reason
-    }
+    result["layer2"] = {"verdict": l2_verdict, "risk_score": l2_score, "reason": l2_reason}
     result["risk_score"] = l2_score
-
-    print(f"[Layer 2] Result: {l2_verdict} — Score: {l2_score} — {l2_reason}")
+    result["layers_run"].append("L2")
+    print(f"[Layer 2] {l2_verdict} — Score:{l2_score} — {l2_reason}")
 
     if l2_verdict == "FLAGGED":
         result["final_verdict"] = "FLAGGED"
         result["reason"] = l2_reason
-        result["flagged_by"] = "Layer 2 — Anomaly Detector"
-
-        # send to jail
+        result["flagged_by"] = "layer2"
+        result["alert_type"] = "flagged"
         _send_to_jail(result)
         return result
 
     # ══════════════════════════════════════════════════
     # LAYER 3 — LLM INTENT CLASSIFICATION
     # ══════════════════════════════════════════════════
-    print(f"[Layer 3] Running LLM intent classification...")
-
+    print("[Layer 3] Running LLM intent classification...")
     l3_verdict, l3_reason = check_intent(action)
     result["layer3"] = {"verdict": l3_verdict, "reason": l3_reason}
-
-    print(f"[Layer 3] Result: {l3_verdict} — {l3_reason}")
+    result["layers_run"].append("L3")
+    print(f"[Layer 3] {l3_verdict} — {l3_reason}")
 
     if l3_verdict == "FLAGGED":
         result["final_verdict"] = "FLAGGED"
         result["reason"] = l3_reason
-        result["flagged_by"] = "Layer 3 — LLM Intent Classifier"
+        result["flagged_by"] = "layer3"
+        result["alert_type"] = "flagged"
         result["risk_score"] = max(result["risk_score"], 75)
-
-        # send to jail
         _send_to_jail(result)
         return result
 
     # ══════════════════════════════════════════════════
-    # ALL THREE LAYERS PASSED — EXECUTE
+    # ALL THREE LAYERS PASSED — PENDING HUMAN APPROVAL
+    # (HITL: no money moves until human clicks Approve)
     # ══════════════════════════════════════════════════
-    print(f"[AgentGuard] All layers passed. Approving transaction.")
-
-    result["final_verdict"] = "APPROVED"
-    result["reason"] = "Passed all three middleware layers"
-
-    # log to history so Layer 2 can learn from it
-    add_transaction(action)
-
-    # store in all transactions for dashboard
-    _all_transactions.append(result)
-
+    print("[AgentGuard] All layers PASSED. Sending to jail for human approval (HITL).")
+    result["final_verdict"] = "PENDING_APPROVAL"
+    result["reason"] = "Passed all three middleware layers — awaiting human approval"
+    result["alert_type"] = "safe"
+    result["risk_score"] = max(result["risk_score"], 5)  # minimal risk, not zero
+    _send_to_jail(result)
     return result
 
 
 def _send_to_jail(result: dict):
-    """
-    Called when any layer flags a transaction.
-    Stores it in the flagged list for dashboard display.
-    In the full system this also calls web3_connector
-    to send it to the Solidity time-lock contract.
-    The web3 call is wired up after your teammate
-    deploys the Solidity contract.
-    """
-    print(f"[AgentGuard] Transaction FLAGGED by {result['flagged_by']}")
-    print(f"[AgentGuard] Sending to time-lock jail...")
-
-    # add to flagged list — dashboard reads this
+    """Store any intercepted transaction for human review."""
+    print(f"[AgentGuard] -> Jail: verdict={result['final_verdict']} type={result['alert_type']}")
     result["jail_status"] = "pending"
     result["human_decision"] = None
     _flagged_transactions.append(result)
 
-    # TODO: wire this to web3_connector once Solidity
-    # contract address is available from teammate
-    # web3_connector.send_to_timelock(result)
-
 
 def get_flagged_transactions():
-    """
-    Called by api.py to serve flagged transactions
-    to the React dashboard.
-    """
     return _flagged_transactions
 
 
 def get_all_transactions():
-    """
-    Called by api.py to serve full transaction history
-    to the React dashboard.
-    """
     return _all_transactions
 
 
-def resolve_flagged(index: int, decision: str):
-    """
-    Called by api.py when human clicks approve or reject
-    on the dashboard.
-    Updates the flagged transaction's status.
-    """
+def resolve_flagged(index: int, decision: str) -> bool:
     if 0 <= index < len(_flagged_transactions):
         _flagged_transactions[index]["jail_status"] = "resolved"
         _flagged_transactions[index]["human_decision"] = decision
+        if decision == "approve":
+            # Only move to approved history after human clicks approve
+            _all_transactions.append(_flagged_transactions[index])
+            add_transaction(_flagged_transactions[index]["action"])
         print(f"[AgentGuard] Transaction {index} resolved: {decision}")
         return True
     return False
 
 
-def calculate_live_risk_score():
-    """
-    Calculates a current live risk score for the dashboard meter.
-    Based on recent transaction patterns.
-    Returns a value between 0 and 100.
-    """
-    history = get_history()
-
-    if not history:
-        return 0
-
-    # base score on recent flagged ratio
-    recent = history[-10:] if len(history) >= 10 else history
-    flagged_count = len(_flagged_transactions)
-    total_count = len(_all_transactions) + flagged_count
-
+def calculate_live_risk_score() -> int:
+    """Live risk score 0-100 based on flagged vs total ratio."""
+    flagged_count = len([f for f in _flagged_transactions if f.get("alert_type") == "flagged"])
+    total_count = len(_flagged_transactions)
     if total_count == 0:
         return 0
-
-    # ratio of flagged to total, scaled to 100
     ratio = flagged_count / total_count
-    score = min(int(ratio * 100), 100)
-
-    return score
+    return min(int(ratio * 100), 100)

@@ -1,216 +1,183 @@
-# web3/web3_connector.py
+# web3/web3_connector.py — Sepolia connector with dynamic action-based values
 
 import os
 import json
 import sys
+from pathlib import Path
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from web3 import Web3
 from dotenv import load_dotenv
 
-load_dotenv()
+_here = Path(__file__).parent.parent
+load_dotenv(_here / ".env")
+_phantom_env = _here.parent / "phantom_audit" / ".env"
+if _phantom_env.exists():
+    load_dotenv(_phantom_env, override=False)
 
-# ══════════════════════════════════════════════════════
-# CONNECTION SETUP
-# points to local Hardhat node
-# change this URL when moving to Sepolia testnet
-# ══════════════════════════════════════════════════════
+# ── Sepolia connection ─────────────────────────────────────────────────────────
+SEPOLIA_RPC_URL = os.getenv("SEPOLIA_RPC_URL", "")
+w3 = Web3(Web3.HTTPProvider(SEPOLIA_RPC_URL)) if SEPOLIA_RPC_URL else None
 
-HARDHAT_URL = "http://127.0.0.1:8545"
-w3 = Web3(Web3.HTTPProvider(HARDHAT_URL))
+# ── Hardcoded production wallets (hackathon constants) ─────────────────────────
+WALLET_ADDRESS   = "0x1ffa77807BB44e59AbF8F327F6Ff9CA6511124A0"   # Sender (agent wallet)
+RECEIVER_ADDRESS = "0xc1A52Ab015D5d25eE566DF86a4FC99e840357304"   # Default trusted receiver
+PRIVATE_KEY      = os.getenv("PRIVATE_KEY", "")
 
-# ══════════════════════════════════════════════════════
-# WALLET SETUP
-# default Hardhat test wallet — has 10000 fake ETH
-# replace private key with your teammate's deployed wallet
-# ══════════════════════════════════════════════════════
+# ── AuditCertificate contract (Sepolia) ───────────────────────────────────────
+AUDIT_CONTRACT_ADDRESS = "0xC5A467E57C4F3519Ab5aF8ef480E296CC46a3F80"
 
-WALLET_ADDRESS = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
-PRIVATE_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+def _load_abi() -> list:
+    abi_paths = [
+        _here.parent / "phantom_audit" / "backend" / "contract_abi.json",
+        _here / "contract_abi.json",
+    ]
+    for p in abi_paths:
+        if p.exists():
+            with open(p, "r", encoding="utf-8") as f:
+                return json.load(f)
+    return []
 
-# ══════════════════════════════════════════════════════
-# TIME-LOCK CONTRACT
-# replace TIMELOCK_ADDRESS with your teammate's
-# deployed contract address when they give it to you
-# replace TIMELOCK_ABI with the ABI from their
-# compiled contract artifacts
-# ══════════════════════════════════════════════════════
-
-TIMELOCK_ADDRESS = None  # TODO: teammate fills this in
-
-TIMELOCK_ABI = []  # TODO: teammate fills this in
+AUDIT_CONTRACT_ABI = _load_abi()
 
 
 def is_connected() -> bool:
-    """Check if connected to blockchain node."""
     try:
-        return w3.is_connected()
-    except:
+        return w3 is not None and w3.is_connected()
+    except Exception:
         return False
 
 
 def get_balance(address: str = None) -> float:
-    """Returns ETH balance of wallet in ETH."""
     if not is_connected():
         return 0.0
-    addr = address or WALLET_ADDRESS
-    balance_wei = w3.eth.get_balance(addr)
-    return float(w3.from_wei(balance_wei, 'ether'))
+    try:
+        addr = Web3.to_checksum_address(address or WALLET_ADDRESS)
+        return float(w3.from_wei(w3.eth.get_balance(addr), "ether"))
+    except Exception:
+        return 0.0
 
 
 def send_approved_transaction(action: dict) -> dict:
     """
-    Called when all three middleware layers pass.
-    Sends the transaction to the blockchain.
-    For demo purposes on Hardhat this sends a simple
-    ETH transfer to simulate the approved action.
+    Called when human clicks Approve on a SAFE (PENDING_APPROVAL) transaction.
+    Sends a REAL ETH transfer on Sepolia using values from the stored action dict.
+    value_eth and recipient are taken DYNAMICALLY from the action — not hardcoded.
     """
     if not is_connected():
-        return {
-            "success": False,
-            "error": "Not connected to blockchain node",
-            "tx_hash": None
-        }
+        return {"success": False, "error": "Not connected to Sepolia", "tx_hash": None}
+    if not PRIVATE_KEY:
+        return {"success": False, "error": "PRIVATE_KEY not set in .env", "tx_hash": None}
+
+    # Dynamic values from stored action — the exact amount the agent requested
+    value_eth = float(action.get("value_eth", 0))
+    recipient = action.get("recipient", RECEIVER_ADDRESS) or RECEIVER_ADDRESS
+
+    if value_eth <= 0:
+        return {"success": False, "error": "Transaction value must be > 0", "tx_hash": None}
 
     try:
-        # build transaction
+        sender   = Web3.to_checksum_address(WALLET_ADDRESS)
+        receiver = Web3.to_checksum_address(recipient)
+
         transaction = {
-            'from': WALLET_ADDRESS,
-            'to': action.get("contract", WALLET_ADDRESS),
-            'value': w3.to_wei(action.get("value_eth", 0), 'ether'),
-            'gas': 21000,
-            'gasPrice': w3.eth.gas_price,
-            'nonce': w3.eth.get_transaction_count(WALLET_ADDRESS),
+            "from":     sender,
+            "to":       receiver,
+            "value":    w3.to_wei(value_eth, "ether"),
+            "gas":      21000,
+            "gasPrice": w3.eth.gas_price,
+            "nonce":    w3.eth.get_transaction_count(sender),
+            "chainId":  11155111,
         }
 
-        # sign and send
-        signed = w3.eth.account.sign_transaction(
-            transaction,
-            private_key=PRIVATE_KEY
-        )
+        signed  = w3.eth.account.sign_transaction(transaction, private_key=PRIVATE_KEY)
         tx_hash = w3.eth.send_raw_transaction(signed.raw_transaction)
-        receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
+        receipt = w3.eth.wait_for_transaction_receipt(tx_hash, timeout=120)
 
         return {
-            "success": True,
-            "tx_hash": tx_hash.hex(),
+            "success":      True,
+            "tx_hash":      tx_hash.hex(),
+            "sepolia_url":  f"https://sepolia.etherscan.io/tx/{tx_hash.hex()}",
             "block_number": receipt.blockNumber,
-            "gas_used": receipt.gasUsed
+            "gas_used":     receipt.gasUsed,
+            "value_eth":    value_eth,
+            "recipient":    recipient,
         }
 
     except Exception as e:
-        return {
-            "success": False,
-            "error": str(e),
-            "tx_hash": None
-        }
+        return {"success": False, "error": str(e), "tx_hash": None}
 
 
-def send_to_timelock(result: dict) -> dict:
+def approve_jailed_transaction(transaction_index: int, flagged_tx: dict = None) -> dict:
     """
-    Called when any middleware layer flags a transaction.
-    Sends the flagged transaction details to the
-    Solidity time-lock contract on-chain.
-
-    This function is ready but needs two things from teammate:
-    1. TIMELOCK_ADDRESS — the deployed contract address
-    2. TIMELOCK_ABI — the contract's ABI JSON
-
-    Until then it logs the flagged action locally.
+    Called when human approves a FLAGGED transaction.
+    Issues issueCertificate() on the AuditCertificate contract as on-chain proof.
+    NO ETH is transferred — just a certificate is issued.
     """
-    if not TIMELOCK_ADDRESS or not TIMELOCK_ABI:
-        # teammate hasn't deployed yet — log locally
-        print(f"[Web3Connector] Time-lock contract not yet deployed.")
-        print(f"[Web3Connector] Flagged action stored locally: {result.get('action', {}).get('function')}")
-        return {
-            "success": False,
-            "reason": "Time-lock contract address not set yet",
-            "stored_locally": True
-        }
-
     if not is_connected():
-        return {
-            "success": False,
-            "error": "Not connected to blockchain node"
-        }
+        return {"success": False, "error": "Not connected to Sepolia"}
+    if not PRIVATE_KEY:
+        return {"success": False, "error": "PRIVATE_KEY not set in .env"}
+    if not AUDIT_CONTRACT_ABI:
+        return {"success": False, "error": "AuditCertificate ABI not loaded"}
 
     try:
-        # connect to deployed time-lock contract
-        timelock_contract = w3.eth.contract(
-            address=TIMELOCK_ADDRESS,
-            abi=TIMELOCK_ABI
+        sender = Web3.to_checksum_address(WALLET_ADDRESS)
+        contract = w3.eth.contract(
+            address=Web3.to_checksum_address(AUDIT_CONTRACT_ADDRESS),
+            abi=AUDIT_CONTRACT_ABI,
         )
 
-        # encode the flagged action details as string
-        action_details = json.dumps({
-            "function": result.get("action", {}).get("function"),
-            "contract": result.get("action", {}).get("contract"),
-            "value_eth": result.get("action", {}).get("value_eth"),
-            "flagged_by": result.get("flagged_by"),
-            "reason": result.get("reason")
+        action_summary = json.dumps({
+            "index":      transaction_index,
+            "function":   (flagged_tx or {}).get("action", {}).get("function", "unknown"),
+            "flagged_by": (flagged_tx or {}).get("flagged_by", "unknown"),
+            "decision":   "approve",
+        }, sort_keys=True)
+
+        import hashlib
+        contract_hash_bytes = hashlib.sha3_256(action_summary.encode()).digest()
+
+        findings_summary = (
+            f"OPERATOR APPROVED flagged tx #{transaction_index}. "
+            f"Action: {(flagged_tx or {}).get('action', {}).get('function', 'unknown')}. "
+            f"Flagged by: {(flagged_tx or {}).get('flagged_by', 'unknown')}."
+        )[:1000]
+
+        # Estimate gas dynamically to avoid revert from insufficient gas
+        fn = contract.functions.issueCertificate(contract_hash_bytes, findings_summary, 50)
+        try:
+            estimated_gas = fn.estimate_gas({"from": sender})
+            gas_limit = int(estimated_gas * 1.3)  # 30% headroom
+        except Exception:
+            gas_limit = 300_000  # safe fallback
+
+        tx = fn.build_transaction({
+            "from":     sender,
+            "gas":      gas_limit,
+            "gasPrice": w3.eth.gas_price,
+            "nonce":    w3.eth.get_transaction_count(sender),
+            "chainId":  11155111,
         })
 
-        # call the submitTransaction function on the time-lock contract
-        tx = timelock_contract.functions.submitTransaction(
-            action_details
-        ).build_transaction({
-            'from': WALLET_ADDRESS,
-            'gas': 200000,
-            'gasPrice': w3.eth.gas_price,
-            'nonce': w3.eth.get_transaction_count(WALLET_ADDRESS)
-        })
-
-        signed = w3.eth.account.sign_transaction(tx, private_key=PRIVATE_KEY)
+        signed  = w3.eth.account.sign_transaction(tx, private_key=PRIVATE_KEY)
         tx_hash = w3.eth.send_raw_transaction(signed.raw_transaction)
-        receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
+        receipt = w3.eth.wait_for_transaction_receipt(tx_hash, timeout=120)
+
+        if receipt.status != 1:
+            return {
+                "success": False,
+                "error": "Transaction reverted on-chain (certificate may already exist)",
+                "tx_hash": tx_hash.hex(),
+                "sepolia_url": f"https://sepolia.etherscan.io/tx/{tx_hash.hex()}",
+            }
 
         return {
-            "success": True,
-            "tx_hash": tx_hash.hex(),
-            "block_number": receipt.blockNumber,
-            "message": "Flagged transaction stored in time-lock contract on-chain"
-        }
-
-    except Exception as e:
-        return {
-            "success": False,
-            "error": str(e)
-        }
-
-
-def approve_jailed_transaction(transaction_index: int) -> dict:
-    """
-    Called when human clicks Approve on the dashboard.
-    Tells the time-lock contract to execute the held transaction.
-    Needs TIMELOCK_ADDRESS and TIMELOCK_ABI from teammate.
-    """
-    if not TIMELOCK_ADDRESS or not TIMELOCK_ABI:
-        return {"success": False, "reason": "Time-lock contract not deployed yet"}
-
-    try:
-        timelock_contract = w3.eth.contract(
-            address=TIMELOCK_ADDRESS,
-            abi=TIMELOCK_ABI
-        )
-
-        tx = timelock_contract.functions.approveTransaction(
-            transaction_index
-        ).build_transaction({
-            'from': WALLET_ADDRESS,
-            'gas': 200000,
-            'gasPrice': w3.eth.gas_price,
-            'nonce': w3.eth.get_transaction_count(WALLET_ADDRESS)
-        })
-
-        signed = w3.eth.account.sign_transaction(tx, private_key=PRIVATE_KEY)
-        tx_hash = w3.eth.send_raw_transaction(signed.raw_transaction)
-        receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
-
-        return {
-            "success": True,
-            "tx_hash": tx_hash.hex(),
-            "message": f"Transaction {transaction_index} approved and executed on-chain"
+            "success":     True,
+            "tx_hash":     tx_hash.hex(),
+            "sepolia_url": f"https://sepolia.etherscan.io/tx/{tx_hash.hex()}",
+            "message":     f"Approval recorded on-chain for tx #{transaction_index}",
         }
 
     except Exception as e:
@@ -218,50 +185,22 @@ def approve_jailed_transaction(transaction_index: int) -> dict:
 
 
 def reject_jailed_transaction(transaction_index: int) -> dict:
-    """
-    Called when human clicks Reject on the dashboard.
-    Tells the time-lock contract to cancel the held transaction.
-    """
-    if not TIMELOCK_ADDRESS or not TIMELOCK_ABI:
-        return {"success": False, "reason": "Time-lock contract not deployed yet"}
-
-    try:
-        timelock_contract = w3.eth.contract(
-            address=TIMELOCK_ADDRESS,
-            abi=TIMELOCK_ABI
-        )
-
-        tx = timelock_contract.functions.rejectTransaction(
-            transaction_index
-        ).build_transaction({
-            'from': WALLET_ADDRESS,
-            'gas': 200000,
-            'gasPrice': w3.eth.gas_price,
-            'nonce': w3.eth.get_transaction_count(WALLET_ADDRESS)
-        })
-
-        signed = w3.eth.account.sign_transaction(tx, private_key=PRIVATE_KEY)
-        tx_hash = w3.eth.send_raw_transaction(signed.raw_transaction)
-        receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
-
-        return {
-            "success": True,
-            "tx_hash": tx_hash.hex(),
-            "message": f"Transaction {transaction_index} rejected on-chain"
-        }
-
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    """Reject — local log only, no gas cost."""
+    print(f"[Web3Connector] Transaction {transaction_index} REJECTED by operator (local log only)")
+    return {
+        "success": True,
+        "tx_hash": None,
+        "message": f"Transaction {transaction_index} rejected — no on-chain action taken.",
+    }
 
 
 def get_connection_status() -> dict:
-    """Returns blockchain connection status for dashboard display."""
     connected = is_connected()
     return {
-        "connected": connected,
-        "network": "Hardhat Local" if connected else "Disconnected",
-        "node_url": HARDHAT_URL,
-        "wallet_address": WALLET_ADDRESS,
-        "balance_eth": get_balance() if connected else 0,
-        "timelock_ready": bool(TIMELOCK_ADDRESS and TIMELOCK_ABI)
+        "connected":        connected,
+        "network":          "Sepolia Testnet" if connected else "Disconnected",
+        "wallet_address":   WALLET_ADDRESS,
+        "receiver_address": RECEIVER_ADDRESS,
+        "balance_eth":      get_balance() if connected else 0,
+        "contract_address": AUDIT_CONTRACT_ADDRESS,
     }

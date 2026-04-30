@@ -31,29 +31,27 @@ def check_hard_rules(action: dict) -> tuple:
     if value > max_value:
         return (
             "BLOCKED",
-            f"Transaction value {value} ETH exceeds maximum allowed {max_value} ETH"
+            f"Transaction value {value} ETH exceeds hard limit of {max_value} ETH — requires human approval"
         )
 
-    # ── Rule 2: Contract Allowlist ─────────────────────
-    # check if the target contract is in the approved list
-    target_contract = action.get("contract", "").lower()
-    allowed_contracts = [c.lower() for c in rules["allowed_contracts"]]
+    # ── Rule 2: Contract Allowlist (case-insensitive) ─────────────────────
+    target_contract = action.get("contract", "").lower().strip()
+    allowed_contracts = [c.lower().strip() for c in rules["allowed_contracts"]]
 
     if target_contract and target_contract not in allowed_contracts:
         return (
             "BLOCKED",
-            f"Contract {target_contract} is not in the approved contract allowlist"
+            f"Contract {action.get('contract')} is not in the approved contract allowlist"
         )
 
-    # ── Rule 3: Recipient Wallet Allowlist ─────────────
-    # check if recipient wallet is approved
-    recipient = action.get("recipient", "").lower()
-    allowed_wallets = [w.lower() for w in rules["allowed_recipient_wallets"]]
+    # ── Rule 3: Recipient Wallet Allowlist (case-insensitive) ──────────────────
+    recipient = action.get("recipient", "").lower().strip()
+    allowed_wallets = [w.lower().strip() for w in rules["allowed_recipient_wallets"]]
 
     if recipient and recipient not in allowed_wallets:
         return (
             "BLOCKED",
-            f"Recipient wallet {recipient} is not in the approved wallet allowlist"
+            f"Recipient wallet {action.get('recipient')} is not in the approved wallet allowlist"
         )
 
     # ── Rule 4: Contract Deployment Block ──────────────

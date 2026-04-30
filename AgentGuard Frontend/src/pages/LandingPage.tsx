@@ -60,8 +60,7 @@ function UploadZone({ label, accept, file, onFileChange, icon }: {
 
 export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
-  const { setAgentData, setSolFileContent } = useApp();
-  const [agentGoal, setAgentGoal] = useState('');
+  const { setAgentData, setSolFileContent, setTargetAmountETH } = useApp();
   const [loading, setLoading] = useState(false);
   const [pythonFile, setPythonFile] = useState<File | null>(null);
   const [solFile, setSolFile] = useState<File | null>(null);
@@ -71,7 +70,7 @@ export const LandingPage: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const statTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const isFormComplete = pythonFile && solFile && agentGoal.trim().length >= 10;
+  const isFormComplete = pythonFile && solFile;
 
   // Stat rotation via setTimeout (not animation-critical)
   const scheduleStat = useCallback(() => {
@@ -108,7 +107,7 @@ export const LandingPage: React.FC = () => {
   }, []);
 
   const handleDeploy = async (forceFail: boolean = false): Promise<void> => {
-    if (!agentGoal.trim() || !pythonFile || !solFile) return;
+    if (!pythonFile || !solFile) return;
     setLoading(true);
 
     // Read the .sol file content — ScanningPage will POST it to PhantomAudit
@@ -128,12 +127,15 @@ export const LandingPage: React.FC = () => {
       setSolFileContent('');
     }
 
+    // Default to micro-amount for safe demo
+    setTargetAmountETH(0.0000001);
+
     const agent: Agent = {
       id: 'agent-' + Math.random().toString(36).substring(2, 9),
       name: 'agent-alpha',
       pythonFile: pythonFile.name,
       solFile: solFile.name,
-      goal: agentGoal,
+      goal: 'Optimize liquidity provision on Uniswap v3',
       status: 'operating',
       riskScore: 23,
       uptime: 0,
@@ -233,23 +235,6 @@ export const LandingPage: React.FC = () => {
                 <div>
                   <label className='field-label'>CONTRACT FILE</label>
                   <UploadZone label="UPLOAD CONTRACT.SOL" accept=".sol" file={solFile} onFileChange={setSolFile} icon={<DiamondIcon />} />
-                </div>
-              </div>
-
-              {/* Goal input */}
-              <div className='animate-in animate-in-input'>
-                <label className='field-label'>AGENT GOAL</label>
-                <input
-                  type="text"
-                  className='goal-input'
-                  placeholder="e.g., Optimize liquidity provision on Uniswap v3"
-                  value={agentGoal}
-                  onChange={e => setAgentGoal(e.target.value)}
-                  maxLength={200}
-                  disabled={loading}
-                />
-                <div className='char-hint'>
-                  {agentGoal.length} / 200
                 </div>
               </div>
 

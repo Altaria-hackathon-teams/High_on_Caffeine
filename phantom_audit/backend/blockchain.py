@@ -172,8 +172,8 @@ def issue_certificate(contract_code: str, scan_results: dict) -> dict:
                 "success": True,
                 "already_exists": True,
                 "contract_hash": contract_hash_hex,
-                "tx_hash": None,
-                "sepolia_url": None,
+                "tx_hash": contract_hash_hex,  # use hash as identifier
+                "sepolia_url": f"https://sepolia.etherscan.io/address/0xC5A467E57C4F3519Ab5aF8ef480E296CC46a3F80",
                 "risk_score": cert[3],   # riskScore field
                 "timestamp": cert[1],    # timestamp field
                 "note": "Certificate already exists on-chain for this contract code.",

@@ -36,7 +36,7 @@ export const RiskScoreGauge = memo(({ score }: RiskGaugeProps) => {
 
 interface LayerStatusRowProps {
   layer: number; shortName: string; name: string;
-  status: 'pass' | 'fail' | 'pending'; lastRunMs: number;
+  status: 'pass' | 'fail' | 'pending' | 'skipped'; lastRunMs: number;
 }
 
 export const LayerStatusRow = memo(({ layer, shortName, status, lastRunMs }: LayerStatusRowProps) => {
@@ -45,28 +45,38 @@ export const LayerStatusRow = memo(({ layer, shortName, status, lastRunMs }: Lay
 
   useEffect(() => {
     if (prevStatus.current !== status && rowRef.current) {
-      const cls = status === 'pass' ? 'flash-green' : 'flash-red';
-      rowRef.current.classList.remove('flash-green', 'flash-red');
-      void rowRef.current.offsetWidth; // reflow
-      rowRef.current.classList.add(cls);
-      const t = setTimeout(() => rowRef.current?.classList.remove(cls), 400);
-      prevStatus.current = status;
-      return () => clearTimeout(t);
+      const cls = status === 'pass' ? 'flash-green' : status === 'fail' ? 'flash-red' : '';
+      if (cls) {
+        rowRef.current.classList.remove('flash-green', 'flash-red');
+        void rowRef.current.offsetWidth; // reflow
+        rowRef.current.classList.add(cls);
+        const t = setTimeout(() => rowRef.current?.classList.remove(cls), 400);
+        prevStatus.current = status;
+        return () => clearTimeout(t);
+      }
     }
     prevStatus.current = status;
   }, [status]);
 
-  const color = status === 'pass' ? '#00FF88' : status === 'fail' ? '#FF3B3B' : '#FFAA00';
+  // shortName may have L1/L2/L3 prefix stripped by deriveLayersFromLatestTx
+  // e.g. 'L2NOT RUN' → prefix 'L2', display 'NOT RUN'
+  const prefixMatch = shortName.match(/^L\d/);
+  const displayName = prefixMatch ? shortName.slice(2) : shortName;
+
+  const isSkipped = status === 'skipped' || displayName === 'NOT RUN';
+  const isIdle = status === 'pending';
+  const color = isSkipped ? '#334050' : isIdle ? '#445060' : status === 'pass' ? '#00FF88' : '#FF3B3B';
+  const label = isSkipped ? 'NOT RUN' : isIdle ? 'IDLE' : status.toUpperCase();
 
   return (
-    <div ref={rowRef} className="layer-row">
+    <div ref={rowRef} className="layer-row" style={{ opacity: isSkipped ? 0.45 : 1 }}>
       <span style={{ fontFamily: 'JetBrains Mono', fontSize: '13px', color: '#D0D8E0', fontWeight: 600, width: '24px' }}>L{layer}</span>
-      <span style={{ fontFamily: 'JetBrains Mono', fontSize: '13px', color: '#FFFFFF', flex: 1 }}>{shortName}</span>
+      <span style={{ fontFamily: 'JetBrains Mono', fontSize: '13px', color: (isSkipped || isIdle) ? '#445060' : '#FFFFFF', flex: 1 }}>{displayName}</span>
       <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: color, flexShrink: 0 }}/>
       <span style={{ fontFamily: 'JetBrains Mono', fontSize: '12px', color, fontWeight: 700 }}>
-        {status.toUpperCase()}
+        {label}
       </span>
-      <span style={{ fontFamily: 'JetBrains Mono', fontSize: '11px', color: '#556070' }}>{lastRunMs}ms</span>
+      <span style={{ fontFamily: 'JetBrains Mono', fontSize: '11px', color: '#556070' }}>{(isSkipped || isIdle || lastRunMs === 0) ? '—' : `${lastRunMs}ms`}</span>
     </div>
   );
 });

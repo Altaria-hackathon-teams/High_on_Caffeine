@@ -27,6 +27,7 @@ load_dotenv()  # Load .env before importing modules that read env vars
 from scanner import scan_contract
 from blockchain import issue_certificate, get_certificate, is_connected
 from pdf_report import generate_pdf_report
+from audit_cache import get_cached, store_result
 
 # ── App setup ─────────────────────────────────────────────────────────────────
 
@@ -95,6 +96,26 @@ async def scan(request: ScanRequest):
         raise HTTPException(status_code=400, detail="contract_code is required")
 
     try:
+        # ── Cache check: same contract uploaded before? ───────────────────────
+        cached = get_cached(request.contract_code)
+        if cached:
+            # Return cached data immediately — no re-scan, no gas cost
+            return {
+                "cached":        True,
+                "cache_notice":  "Audit record already exists for this contract.",
+                "tx_hash":       cached.get("tx_hash"),
+                "sepolia_url":   cached.get("sepolia_url"),
+                "risk_score":    cached.get("risk_score"),
+                "cached_at":     cached.get("timestamp"),
+                "scan_results":  {},
+                "exploit_stories": [],
+                "decision_gate": {"can_certify": True},
+                "tools_used":    [],
+                "tool_errors":   [],
+                "contract_hash": "0x" + cached.get("cache_hash", ""),
+                "scan_timestamp": cached.get("timestamp"),
+            }
+
         result = scan_contract(request.contract_code)
 
         if "error" in result:
@@ -156,6 +177,15 @@ async def certify(request: CertifyRequest):
 
     try:
         result = issue_certificate(request.contract_code, request.scan_results)
+        # ── On successful issuance, persist to cache ──────────────────────────
+        if result.get("success") and result.get("tx_hash"):
+            store_result(
+                contract_code=request.contract_code,
+                tx_hash=result["tx_hash"],
+                sepolia_url=result.get("sepolia_url", ""),
+                risk_score=int(request.scan_results.get("overall_risk_score", 0)),
+                scan_results=request.scan_results,
+            )
         return result
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Certification failed: {exc}") from exc

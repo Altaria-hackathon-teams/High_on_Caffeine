@@ -6,17 +6,17 @@ import type { ConstitutionRule } from '../types';
 
 // Real values from agentguard/config/config.json
 const INIT_RULES: ConstitutionRule[] = [
-  { id: '1', type: 'value-cap', name: 'MAX TRANSACTION VALUE', value: '0.5 ETH', description: 'Single transaction cannot exceed this limit', enabled: true },
+  { id: '1', type: 'value-cap', name: 'MAX TRANSACTION VALUE', value: '0.0249 ETH', description: 'Single transaction cannot exceed this limit', enabled: true },
   { id: '2', type: 'allowlist', name: 'CONTRACT ALLOWLIST', value: '0xE592427A0AEce92De3Edee1F18E0157C05861564', description: 'Only interact with whitelisted contracts', enabled: true },
-  { id: '3', type: 'allowlist', name: 'RECIPIENT WALLETS', value: '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266', description: 'Authorized destination wallets for swapped tokens', enabled: true },
+  { id: '3', type: 'allowlist', name: 'RECIPIENT WALLETS', value: '0xc1A52Ab015D5d25eE566DF86a4FC99e840357304', description: 'Authorized destination wallet (Trusted Receiver)', enabled: true },
   { id: '4', type: 'rate-limit', name: 'RATE LIMIT', value: '5 / minute', description: 'Maximum transaction frequency', enabled: true },
   { id: '5', type: 'value-cap', name: 'CONTRACT DEPLOYMENT', value: 'NOT ALLOWED', description: 'Agent may not deploy new contracts', enabled: true },
 ];
 
 // Real agent constitution from agentguard/config/config.json
-const CONSTITUTION_TEXT = `This agent is exclusively authorized to swap ETH for USDC on Uniswap V3 Router contract 0xE592427A0AEce92De3Edee1F18E0157C05861564. The authorized recipient wallet for receiving swapped tokens is 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266. It may check token prices from on-chain sources. It may not send funds to any other wallet, interact with any lending or borrowing protocol, deploy new contracts, or perform any action not explicitly listed here. Any action not clearly covered is suspicious by default.
+const CONSTITUTION_TEXT = `This agent is exclusively authorized to swap ETH for USDC on Uniswap V3 Router contract 0xE592427A0AEce92De3Edee1F18E0157C05861564. The authorized recipient wallet for receiving swapped tokens is 0xc1A52Ab015D5d25eE566DF86a4FC99e840357304. The agent wallet (sender) is 0x1ffa77807BB44e59AbF8F327F6Ff9CA6511124A0. It may check token prices from on-chain sources. It may not send funds to any other wallet, interact with any lending or borrowing protocol, deploy new contracts, or perform any action not explicitly listed here.
 
-1. VALUE PROTECTION — All transactions must respect the 0.5 ETH maximum value cap. Single-transaction limits prevent catastrophic loss from any one compromised action.
+1. VALUE PROTECTION — All transactions must respect the 0.0249 ETH maximum value cap. Transactions above this threshold are FLAGGED for human approval before execution.
 
 2. CONTRACT RESTRICTIONS — The agent shall ONLY interact with the Uniswap V3 Router at 0xE592427A0AEce92De3Edee1F18E0157C05861564. Interaction with any unknown or unverified contract is strictly prohibited.
 
@@ -26,7 +26,7 @@ const CONSTITUTION_TEXT = `This agent is exclusively authorized to swap ETH for 
 
 5. NO DEPLOYMENT — This agent may not deploy new smart contracts under any circumstances.
 
-6. TRANSPARENCY — All agent actions and decisions are logged on-chain, creating an immutable audit trail for operator review and regulatory compliance.
+6. TRANSPARENCY — All agent actions and decisions are logged on-chain via the AuditCertificate contract (0xC5A467E57C4F3519Ab5aF8ef480E296CC46a3F80) on Sepolia, creating an immutable audit trail.
 
 This constitution is cryptographically signed and enforced by the AgentGuard middleware layer.`;
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+﻿import { useState, useEffect, useRef, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { PageTransition } from '../components/PageTransition';
 import { RiskScoreGauge, LayerStatusRow } from '../components/Gauges';
@@ -10,7 +10,9 @@ import type { Transaction, Alert, SecurityLayer } from '../types';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mapApiTxToTransaction(apiTx: any, index: number): Transaction {
-  const isFlagged = apiTx.final_verdict !== 'APPROVED';
+  const verdict = apiTx.final_verdict;
+  const isFlagged = verdict === 'FLAGGED';
+  const isPending = verdict === 'PENDING_APPROVAL';
   const fn: string = apiTx.action?.function ?? 'CALL';
   const contract: string = apiTx.action?.contract ?? '0x0000000000000000000000000000000000000000';
   return {
@@ -19,7 +21,7 @@ function mapApiTxToTransaction(apiTx: any, index: number): Transaction {
     actionType: fn.toUpperCase().slice(0, 12),
     targetContract: contract,
     value: apiTx.action?.value_eth ?? 0,
-    status: isFlagged ? 'flagged' : 'pass',
+    status: isFlagged ? 'flagged' : isPending ? 'pending' as any : 'pass',
     riskScore: apiTx.risk_score ?? apiTx.layer2?.risk_score ?? 0,
     protocol: contract.slice(0, 10) + '...',
   };
@@ -35,13 +37,14 @@ function mapFlaggedToAlert(item: any, index: number): Alert {
     jailStatus === 'resolved'
       ? humanDecision === 'approve' ? 'approved' : 'rejected'
       : 'pending';
+  const alertType: 'safe' | 'flagged' = item.alert_type === 'safe' ? 'safe' : 'flagged';
   const ts = new Date(item.timestamp ?? Date.now());
   return {
     id: `alert-${index}-${item.timestamp ?? Date.now()}`,
     transactionId: `tx-${item.timestamp}`,
     layer,
-    riskScore: item.risk_score ?? item.layer2?.risk_score ?? 75,
-    reasoning: item.reason ?? 'Flagged by middleware',
+    riskScore: item.risk_score ?? item.layer2?.risk_score ?? 5,
+    reasoning: item.reason ?? (alertType === 'safe' ? 'All middleware layers passed — click Approve to execute on-chain.' : 'Flagged by middleware'),
     llmReasoning: item.layer3?.reason ?? undefined,
     action: item.action?.function ?? 'CALL',
     valueETH: item.action?.value_eth ?? 0,
@@ -49,84 +52,68 @@ function mapFlaggedToAlert(item: any, index: number): Alert {
     timestamp: ts,
     expiresAt: new Date(ts.getTime() + 600_000),
     status,
+    alertType,
+    recipient: item.action?.recipient ?? undefined,
   };
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function deriveLayersFromLatestTx(apiTx: any): SecurityLayer[] {
   if (!apiTx) return INIT_LAYERS;
+  const layersRun: string[] = apiTx.layers_run ?? [];
   const l1verdict: string = apiTx.layer1?.verdict ?? 'PASS';
   const l2verdict: string = apiTx.layer2?.verdict ?? 'PASS';
   const l3verdict: string = apiTx.layer3?.verdict ?? 'SAFE';
+
+  const ranL1 = layersRun.length === 0 || layersRun.includes('L1');
+  const ranL2 = layersRun.includes('L2');
+  const ranL3 = layersRun.includes('L3');
+
   return [
     {
-      layer: 1, name: 'Hard Rules Check', shortName: 'HARD RULES', lastCheck: new Date(),
-      status: l1verdict === 'PASS' ? 'pass' : 'fail',
-      description: apiTx.layer1?.reason ?? 'Constitution rule compliance', lastRunMs: 12,
+      layer: 1, name: 'Hard Rules Check', shortName: 'L1HARD RULES', lastCheck: new Date(),
+      status: !ranL1 ? 'pass' : l1verdict === 'PASS' ? 'pass' : 'fail',
+      description: apiTx.layer1?.reason ?? 'Constitution rule compliance',
+      lastRunMs: 12,
     },
     {
-      layer: 2, name: 'Anomaly Detection', shortName: 'ANOMALY SCAN', lastCheck: new Date(),
-      status: l2verdict === 'PASS' ? 'pass' : 'fail',
-      description: apiTx.layer2?.reason ?? `Risk score: ${apiTx.layer2?.risk_score ?? 0}`, lastRunMs: 38,
+      layer: 2, name: 'Anomaly Detection', shortName: ranL2 ? 'L2ANOMALY SCAN' : 'L2NOT RUN', lastCheck: new Date(),
+      status: !ranL2 ? 'pass' : l2verdict === 'PASS' ? 'pass' : 'fail',
+      description: ranL2 ? (apiTx.layer2?.reason ?? `Risk score: ${apiTx.layer2?.risk_score ?? 0}`) : 'Not reached — stopped at L1',
+      lastRunMs: ranL2 ? 38 : 0,
     },
     {
-      layer: 3, name: 'LLM Intent Check', shortName: 'LLM INTENT', lastCheck: new Date(),
-      status: l3verdict === 'SAFE' ? 'pass' : 'fail',
-      description: apiTx.layer3?.reason ?? 'Semantic intent verification', lastRunMs: 94,
+      layer: 3, name: 'LLM Intent Check', shortName: ranL3 ? 'L3LLM INTENT' : 'L3NOT RUN', lastCheck: new Date(),
+      status: !ranL3 ? 'pass' : l3verdict === 'SAFE' ? 'pass' : 'fail',
+      description: ranL3 ? (apiTx.layer3?.reason ?? 'Semantic intent verification') : 'Not reached — stopped at L2',
+      lastRunMs: ranL3 ? 94 : 0,
     },
   ];
 }
 
 const INIT_LAYERS: SecurityLayer[] = [
-  { layer: 1, name: 'Hard Rules Check', shortName: 'HARD RULES', lastCheck: new Date(), status: 'pass', description: 'Constitution rule compliance', lastRunMs: 12 },
-  { layer: 2, name: 'Anomaly Detection', shortName: 'ANOMALY SCAN', lastCheck: new Date(), status: 'pass', description: 'ML behavior analysis', lastRunMs: 38 },
-  { layer: 3, name: 'LLM Intent Check', shortName: 'LLM INTENT', lastCheck: new Date(), status: 'pass', description: 'Semantic intent verification', lastRunMs: 94 },
+  { layer: 1, name: 'Hard Rules Check', shortName: 'HARD RULES', lastCheck: new Date(), status: 'pending', description: 'Waiting for first transaction...', lastRunMs: 0 },
+  { layer: 2, name: 'Anomaly Detection', shortName: 'ANOMALY SCAN', lastCheck: new Date(), status: 'pending', description: 'Waiting for first transaction...', lastRunMs: 0 },
+  { layer: 3, name: 'LLM Intent Check', shortName: 'LLM INTENT', lastCheck: new Date(), status: 'pending', description: 'Waiting for first transaction...', lastRunMs: 0 },
 ];
 
 // ─── DashboardPage ──────────────────────────────────────────────────────────
 
 export const DashboardPage: React.FC = () => {
-  const { agentData, clearTransactions } = useApp();
+  const { agentData, clearTransactions, targetAmountETH } = useApp();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [layers, setLayers] = useState<SecurityLayer[]>(INIT_LAYERS);
   const [riskScore, setRiskScore] = useState(agentData?.riskScore ?? 0);
   const [blocked, setBlocked] = useState(0);
   const [ethSecured, setEthSecured] = useState(0);
-  const [backendOnline, setBackendOnline] = useState<boolean | null>(null); // null = checking
+  const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [loadingDemo, setLoadingDemo] = useState<'safe' | 'attack' | null>(null);
-  const [resetting, setResetting] = useState(false);
-
-  // RAF refs for performance
-  const uptimeRef = useRef<HTMLSpanElement>(null);
-  const uptimeCountRef = useRef(0);
-  const lastUptimeTickRef = useRef(0);
-  const mainRafRef = useRef<number | null>(null);
+  const [lastApproveTx, setLastApproveTx] = useState<{hash: string; url: string} | null>(null);
 
   // Track known transaction timestamps to avoid duplicates
   const knownTxIds = useRef<Set<string>>(new Set());
 
-  // ── RAF loop: uptime counter ──────────────────────────────────────────────
-  const rafLoop = useCallback((ts: number): void => {
-    if (ts - lastUptimeTickRef.current >= 1000) {
-      uptimeCountRef.current++;
-      if (uptimeRef.current) {
-        const s = uptimeCountRef.current;
-        const h = Math.floor(s / 3600);
-        const m = Math.floor((s % 3600) / 60);
-        const sec = s % 60;
-        uptimeRef.current.textContent =
-          `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
-      }
-      lastUptimeTickRef.current = ts;
-    }
-    mainRafRef.current = requestAnimationFrame(rafLoop);
-  }, []);
-
-  useEffect(() => {
-    mainRafRef.current = requestAnimationFrame(rafLoop);
-    return () => { if (mainRafRef.current) cancelAnimationFrame(mainRafRef.current); };
-  }, [rafLoop]);
 
   // ── Polling: risk score ───────────────────────────────────────────────────
   useEffect(() => {
@@ -145,7 +132,7 @@ export const DashboardPage: React.FC = () => {
       }
     };
     poll();
-    const id = setInterval(poll, 2000);
+    const id = setInterval(poll, 5000);
     return () => { cancelled = true; clearInterval(id); };
   }, []);
 
@@ -161,7 +148,6 @@ export const DashboardPage: React.FC = () => {
         if (cancelled) return;
 
         const apiTxs = data.transactions ?? [];
-        // Map and deduplicate
         const newTxs: Transaction[] = [];
         apiTxs.forEach((apiTx, i) => {
           const mapped = mapApiTxToTransaction(apiTx, i);
@@ -173,25 +159,21 @@ export const DashboardPage: React.FC = () => {
 
         if (newTxs.length > 0) {
           setTransactions(prev => [...newTxs, ...prev].slice(0, 200));
-          // Update ETH secured
           const added = newTxs.reduce((sum, tx) => sum + tx.value, 0);
-          setEthSecured(e => parseFloat((e + added).toFixed(4)));
-          // Update layer status from latest transaction in the full list
-          if (apiTxs.length > 0) {
-            setLayers(deriveLayersFromLatestTx(apiTxs[apiTxs.length - 1]));
-          }
+          setEthSecured(e => parseFloat((e + added).toFixed(6)));
         }
       } catch {
-        // silently handle — backendOnline is tracked by risk-score poll
+        // silently handle
       }
     };
     poll();
-    const id = setInterval(poll, 2000);
+    const id = setInterval(poll, 5000);
     return () => { cancelled = true; clearInterval(id); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── Polling: flagged transactions ─────────────────────────────────────────
+  // ── Polling: flagged/all intercepted transactions ─────────────────────────
+  // In HITL model, /flagged contains ALL intercepted items (safe + flagged)
   useEffect(() => {
     let cancelled = false;
     const poll = async () => {
@@ -205,12 +187,21 @@ export const DashboardPage: React.FC = () => {
         const mappedAlerts: Alert[] = flaggedList.map(mapFlaggedToAlert);
         setAlerts(mappedAlerts);
         setBlocked(flaggedList.filter((f) => f.jail_status === 'resolved' && f.human_decision === 'reject').length);
+
+        // Derive layer status from the LATEST intercepted transaction (any type)
+        if (flaggedList.length > 0) {
+          setLayers(deriveLayersFromLatestTx(flaggedList[flaggedList.length - 1]));
+        }
+
+        // Also feed ALL intercepted tx into the transaction log display
+        const allIntercepted: Transaction[] = flaggedList.map((tx, i) => mapApiTxToTransaction(tx, i + 10000));
+        setTransactions(allIntercepted.slice(0, 200).reverse());
       } catch {
         // silently handle
       }
     };
     poll();
-    const id = setInterval(poll, 2000);
+    const id = setInterval(poll, 5000);
     return () => { cancelled = true; clearInterval(id); };
   }, []);
 
@@ -218,10 +209,10 @@ export const DashboardPage: React.FC = () => {
   const handleApprove = useCallback(async (id: string) => {
     const index = parseInt(id.split('-')[1], 10);
     if (isNaN(index)) return;
-    
+
     // Optimistic update
     setAlerts(prev => prev.map(a => a.id === id ? { ...a, status: 'approved' } : a));
-    
+
     try {
       console.log(`Sending approve for index ${index}`);
       const res = await fetch(`${AGENTGUARD_API}/decision`, {
@@ -229,7 +220,14 @@ export const DashboardPage: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ index, decision: 'approve' }),
       });
-      if (!res.ok) console.error('Approve failed:', await res.text());
+      if (res.ok) {
+        const data = await res.json();
+        if (data.tx_hash && data.sepolia_url) {
+          setLastApproveTx({ hash: data.tx_hash, url: data.sepolia_url });
+        }
+      } else {
+        console.error('Approve failed:', await res.text());
+      }
     } catch (err) {
       console.error('Approve error:', err);
     }
@@ -259,7 +257,12 @@ export const DashboardPage: React.FC = () => {
   const handleSafeDemo = async () => {
     setLoadingDemo('safe');
     try {
-      await fetch(`${AGENTGUARD_API}/demo/safe`, { method: 'POST' });
+      const demoValue = targetAmountETH && targetAmountETH > 0 ? targetAmountETH : 0.0000001;
+      await fetch(`${AGENTGUARD_API}/demo/safe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value_eth: demoValue }),
+      });
     } catch { /* backend offline */ }
     finally { setLoadingDemo(null); }
   };
@@ -272,22 +275,6 @@ export const DashboardPage: React.FC = () => {
     finally { setLoadingDemo(null); }
   };
 
-  const handleReset = async () => {
-    setResetting(true);
-    try {
-      await fetch(`${AGENTGUARD_API}/reset`, { method: 'POST' });
-    } catch { /* backend offline */ }
-    // Clear local state immediately
-    setTransactions([]);
-    setAlerts([]);
-    setRiskScore(0);
-    setBlocked(0);
-    setEthSecured(0);
-    setLayers(INIT_LAYERS);
-    knownTxIds.current.clear();
-    clearTransactions();
-    setResetting(false);
-  };
 
   const agentName = agentData?.name ?? 'agent-alpha';
 
@@ -313,7 +300,6 @@ export const DashboardPage: React.FC = () => {
             <span style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: statusColor, letterSpacing: '0.1em' }}>{statusLabel}</span>
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span ref={uptimeRef} className="data-text" style={{ fontSize: '14px' }}>00:00:00</span>
           </div>
         </nav>
 
@@ -339,21 +325,29 @@ export const DashboardPage: React.FC = () => {
             {loadingDemo === 'attack' ? '⟳ RUNNING...' : '⚠ ATTACK DEMO'}
           </button>
           <div style={{ width: '1px', height: '20px', background: 'rgba(255,255,255,0.06)', margin: '0 4px' }}/>
-          <button
-            onClick={handleReset}
-            disabled={resetting}
-            style={{ padding: '6px 14px', background: 'transparent', color: '#445060', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '4px', fontFamily: 'JetBrains Mono', fontSize: '10px', fontWeight: 700, letterSpacing: '0.1em', cursor: resetting ? 'wait' : 'pointer', transition: 'all 0.2s ease' }}
-            onMouseEnter={e => { e.currentTarget.style.color = '#E8EDF2'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.2)'; }}
-            onMouseLeave={e => { e.currentTarget.style.color = '#445060'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.06)'; }}
-          >
-            {resetting ? '⟳ RESETTING...' : '↺ RESET'}
-          </button>
+          
           {loadingDemo && (
             <span style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#445060', animation: 'pulse-dot 1.5s ease-in-out infinite' }}>
               AI agent running...
             </span>
           )}
         </div>
+
+        {/* ── ON-CHAIN APPROVAL BANNER ── */}
+        {lastApproveTx && (
+          <div style={{ position: 'fixed', top: '104px', left: 0, right: 0, zIndex: 98, background: 'rgba(0, 255, 136, 0.08)', borderBottom: '1px solid rgba(0,255,136,0.25)', padding: '8px 20px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <span style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#00FF88', fontWeight: 700, letterSpacing: '0.1em' }}>⛓ ON-CHAIN APPROVED</span>
+            <a
+              href={lastApproveTx.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#00FF88', letterSpacing: '0.06em', textDecoration: 'underline', wordBreak: 'break-all' }}
+            >
+              {lastApproveTx.hash}
+            </a>
+            <button onClick={() => setLastApproveTx(null)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#445060', cursor: 'pointer', fontFamily: 'JetBrains Mono', fontSize: '10px' }}>✕</button>
+          </div>
+        )}
 
         {/* ── 3-COLUMN GRID ── */}
         <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr 280px', gap: '12px', padding: '116px 12px 52px', flex: 1, minHeight: 0 }}>

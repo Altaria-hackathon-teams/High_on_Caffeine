@@ -44,7 +44,32 @@ export const AuditPassPage: React.FC = () => {
 
   // Use saved cert result or default to auditReport data
   const onchainTxHash = (savedCertResult?.tx_hash as string) ?? cert?.txHash;
-  const onchainEtherscan = savedCertResult?.etherscan_url as string | undefined;
+  // backend returns `sepolia_url` (not `etherscan_url`)
+  const onchainEtherscan = (savedCertResult?.sepolia_url as string)
+    ?? (savedCertResult?.etherscan_url as string)
+    ?? (onchainTxHash ? `https://sepolia.etherscan.io/tx/${onchainTxHash}` : undefined);
+
+  // Cache detection — same contract uploaded before
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const isCached = !!(rawScanResult as any)?.cached;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const cachedTxHash = (rawScanResult as any)?.tx_hash as string | undefined;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const cachedEtherscan = (rawScanResult as any)?.sepolia_url as string | undefined
+    ?? (cachedTxHash ? `https://sepolia.etherscan.io/tx/${cachedTxHash}` : undefined);
+
+  // Real findings from scan — fall back to zeros if not available
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const scanVulns: any[] = (rawScanResult as any)?.scan_results?.vulnerabilities
+    ?? (rawScanResult as any)?.vulnerabilities
+    ?? [];
+  const countBySev = (sev: string) => scanVulns.filter((v: any) => (v.category ?? '').toUpperCase() === sev).length;
+  const findingsCounts: [string, string, string][] = [
+    [String(countBySev('CRITICAL')), 'CRITICAL', '#FF3B3B'],
+    [String(countBySev('HIGH')),     'HIGH',     '#FF6B35'],
+    [String(countBySev('MEDIUM')),   'MEDIUM',   '#FFAA00'],
+    [String(countBySev('LOW')),      'LOW',      '#7FDBCA'],
+  ];
 
   const handleCertify = async () => {
     if (!rawScanResult) { setCertError('No scan data available.'); return; }
@@ -148,6 +173,27 @@ export const AuditPassPage: React.FC = () => {
             return <div key={i} style={{ position: 'absolute', width: '16px', height: '16px', ...positions[i], ...borders[i] }}/>;
           })}
 
+          {/* Cache notice — shows when same .sol was uploaded before */}
+          {isCached && (
+            <div style={{ background: 'rgba(127,219,202,0.08)', border: '1px solid rgba(127,219,202,0.25)', borderRadius: '4px', padding: '10px 14px', marginBottom: '20px' }}>
+              <div style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#7FDBCA', fontWeight: 700, letterSpacing: '0.08em', marginBottom: '4px' }}>
+                ⚡ AUDIT RECORD ALREADY EXISTS FOR THIS CONTRACT
+              </div>
+              {cachedEtherscan ? (
+                <a
+                  href={cachedEtherscan}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#3B9EFF', textDecoration: 'underline', wordBreak: 'break-all' }}
+                >
+                  {cachedEtherscan}
+                </a>
+              ) : (
+                <div style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#445060' }}>Certified on Sepolia — no new transaction needed.</div>
+              )}
+            </div>
+          )}
+
           {field('title', <div style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#445060', letterSpacing: '0.2em', textTransform: 'uppercase', marginBottom: '24px', textAlign: 'center' }}>PHANTOMAUDIT CERTIFICATE</div>)}
 
           {field('status', <div className="animate-stamp" style={{ textAlign: 'center', marginBottom: '28px', opacity: visibleFields.has('stamp') ? 1 : 0 }}>
@@ -178,7 +224,7 @@ export const AuditPassPage: React.FC = () => {
           {field('findings', <div style={{ marginBottom: '20px' }}>
             <div style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#445060', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: '8px' }}>FINDINGS</div>
             <div style={{ display: 'flex', gap: '16px' }}>
-              {[['0', 'CRITICAL', '#FF3B3B'], ['0', 'HIGH', '#FF6B35'], ['0', 'MEDIUM', '#FFAA00'], ['2', 'LOW', '#7FDBCA']].map(([n, label, color]) => (
+              {findingsCounts.map(([n, label, color]) => (
                 <div key={label} style={{ textAlign: 'center' }}>
                   <div style={{ fontFamily: 'JetBrains Mono', fontSize: '20px', fontWeight: 700, color }}>{n}</div>
                   <div style={{ fontFamily: 'JetBrains Mono', fontSize: '8px', color: '#445060', letterSpacing: '0.05em' }}>{label}</div>

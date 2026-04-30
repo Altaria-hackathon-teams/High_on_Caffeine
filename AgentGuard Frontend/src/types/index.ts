@@ -59,6 +59,8 @@ export interface Alert {
   timestamp: Date;
   expiresAt: Date;
   status: 'pending' | 'approved' | 'rejected';
+  alertType: 'safe' | 'flagged';
+  recipient?: string;
 }
 
 export interface Constitution {
