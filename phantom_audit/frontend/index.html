@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhantomAudit — AI Smart Contract Security Scanner</title>
+  <meta name="description" content="AI-powered smart contract vulnerability scanner with blockchain-verified audit certificates on Ethereum Sepolia." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="min-h-screen">
+
+  <!-- ── Blockchain status banner ─────────────────────────────────────── -->
+  <div id="blockchain-banner" class="hidden w-full text-center text-sm py-2 px-4 font-medium" role="alert"></div>
+
+  <!-- ── Header ──────────────────────────────────────────────────────── -->
+  <header id="header" class="pt-12 pb-8 text-center px-4">
+    <div class="flex items-center justify-center gap-3 mb-3">
+      <div class="logo-icon">
+        <svg width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <polygon points="20,2 38,12 38,28 20,38 2,28 2,12" fill="none" stroke="#00B4D8" stroke-width="2"/>
+          <polygon points="20,8 32,15 32,25 20,32 8,25 8,15" fill="#00B4D8" opacity="0.15"/>
+          <circle cx="20" cy="20" r="5" fill="#00B4D8"/>
+          <line x1="20" y1="2" x2="20" y2="8" stroke="#00B4D8" stroke-width="1.5"/>
+          <line x1="20" y1="32" x2="20" y2="38" stroke="#00B4D8" stroke-width="1.5"/>
+          <line x1="38" y1="12" x2="32" y2="15" stroke="#00B4D8" stroke-width="1.5"/>
+          <line x1="8" y1="25" x2="2" y2="28" stroke="#00B4D8" stroke-width="1.5"/>
+          <line x1="38" y1="28" x2="32" y2="25" stroke="#00B4D8" stroke-width="1.5"/>
+          <line x1="8" y1="15" x2="2" y2="12" stroke="#00B4D8" stroke-width="1.5"/>
+        </svg>
+      </div>
+      <h1 class="text-4xl font-extrabold tracking-tight text-white">Phantom<span class="text-cyan">Audit</span></h1>
+    </div>
+    <p class="tagline text-lg font-light">AI Security Scanner &nbsp;+&nbsp; Blockchain Certificates</p>
+    <div class="flex items-center justify-center gap-2 mt-4">
+      <span class="pill">Powered by Groq AI</span>
+      <span class="pill">Slither + Mythril</span>
+      <span class="pill">Ethereum Sepolia</span>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 pb-20 space-y-6">
+
+    <!-- ── PANEL 1: Input ──────────────────────────────────────────────── -->
+    <section id="input-panel" class="card">
+      <div class="card-header">
+        <span class="card-icon">01</span>
+        <h2 class="card-title">Paste Your Contract</h2>
+      </div>
+      <div class="relative">
+        <textarea
+          id="contract-input"
+          class="code-area w-full"
+          rows="14"
+          placeholder="// Paste your Solidity contract here...&#10;pragma solidity ^0.8.0;&#10;&#10;contract MyContract { ... }"
+          spellcheck="false"
+        ></textarea>
+        <div class="absolute top-3 right-3 text-xs text-gray-600 font-mono" id="line-count"></div>
+      </div>
+
+      <!-- Loading state -->
+      <div id="scan-loading" class="hidden scan-loading-box">
+        <div class="spinner"></div>
+        <div>
+          <p class="text-white font-semibold">AI is analysing your contract...</p>
+          <p class="text-gray-400 text-sm mt-1">Reading every line. Thinking like a hacker.</p>
+        </div>
+      </div>
+
+      <!-- Error state -->
+      <div id="scan-error" class="hidden error-box"></div>
+
+      <div class="flex gap-3 mt-4">
+        <button id="btn-scan" class="btn-primary flex-1">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          Scan Contract
+        </button>
+        <button id="btn-demo" class="btn-secondary">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          Load Demo Contract
+        </button>
+      </div>
+    </section>
+
+    <!-- ── PANEL 2: Results ────────────────────────────────────────────── -->
+    <section id="results-panel" class="hidden space-y-5 panel-reveal">
+
+      <!-- Risk score + executive summary -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-icon">02</span>
+          <h2 class="card-title">Scan Results</h2>
+          <span id="scan-timestamp" class="ml-auto text-xs text-gray-500 font-mono"></span>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-6 items-center sm:items-start">
+          <!-- Risk score dial -->
+          <div class="risk-score-container text-center flex-shrink-0">
+            <div id="risk-score-value" class="risk-score-number">--</div>
+            <div class="risk-score-label">Risk Score</div>
+            <div id="risk-score-bar" class="risk-bar mt-2"><div id="risk-bar-fill" class="risk-bar-fill"></div></div>
+          </div>
+
+          <!-- Summary -->
+          <div class="flex-1">
+            <div id="deploy-badge" class="deploy-badge mb-3"></div>
+            <div id="executive-summary" class="summary-box"></div>
+            <!-- Tools used -->
+          <div id="tools-bar" class="flex flex-wrap gap-2 mt-4"></div>
+          <!-- Severity counts -->
+          <div id="severity-counts" class="flex flex-wrap gap-2 mt-2"></div>
+        </div>
+      </div>
+
+      <!-- Decision Gate -->
+      <div id="gate-box" class="hidden gate-box"></div>
+      </div>
+
+      <!-- Vulnerability cards -->
+      <div id="vuln-list" class="space-y-3"></div>
+
+    </section>
+
+    <!-- ── PANEL 3: Blockchain Certificate ─────────────────────────────── -->
+    <section id="cert-panel" class="hidden card panel-reveal">
+      <div class="card-header">
+        <span class="card-icon">03</span>
+        <h2 class="card-title">Blockchain Certificate</h2>
+      </div>
+
+      <p class="text-gray-400 text-sm mb-5">
+        Issue a permanent, tamper-proof audit record on the Ethereum Sepolia testnet.
+        Once written, no one can alter or erase it.
+      </p>
+
+      <button id="btn-certify" class="btn-certify w-full sm:w-auto">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        Certify on Blockchain
+      </button>
+
+      <button id="btn-download-pdf" class="btn-pdf w-full sm:w-auto" style="display:none">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+        Download PDF Report
+      </button>
+
+      <!-- Certifying loading -->
+      <div id="cert-loading" class="hidden scan-loading-box mt-4">
+        <div class="spinner"></div>
+        <div>
+          <p class="text-white font-semibold">Writing to Ethereum Sepolia...</p>
+          <p class="text-gray-400 text-sm mt-1">Broadcasting transaction. This takes ~15 seconds.</p>
+        </div>
+      </div>
+
+      <!-- Cert error -->
+      <div id="cert-error" class="hidden error-box mt-4"></div>
+
+      <!-- Certificate result -->
+      <div id="cert-result" class="hidden cert-result mt-5">
+        <div class="cert-success-banner">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          Certificate Issued on Ethereum
+        </div>
+        <div class="cert-details mt-4 space-y-3">
+          <div class="cert-row">
+            <span class="cert-label">Contract Hash</span>
+            <div class="flex items-center gap-2">
+              <span id="cert-hash" class="cert-value font-mono truncate max-w-xs"></span>
+              <button id="btn-copy-hash" class="copy-btn" title="Copy hash">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="cert-row">
+            <span class="cert-label">Transaction</span>
+            <a id="cert-tx-link" href="#" target="_blank" rel="noopener noreferrer" class="cert-link font-mono"></a>
+          </div>
+          <div class="cert-row">
+            <span class="cert-label">Risk Score Certified</span>
+            <span id="cert-risk" class="cert-value"></span>
+          </div>
+          <div class="cert-row">
+            <span class="cert-label">Timestamp</span>
+            <span id="cert-timestamp" class="cert-value"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Already certified -->
+      <div id="cert-existing" class="hidden cert-existing mt-5">
+        <div class="info-banner">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          This contract was previously certified. Certificate already exists on-chain.
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="text-center text-gray-600 text-xs pb-8">
+    PhantomAudit &nbsp;·&nbsp; AI-powered by Groq &nbsp;·&nbsp; Built with Slither &amp; Ethereum
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

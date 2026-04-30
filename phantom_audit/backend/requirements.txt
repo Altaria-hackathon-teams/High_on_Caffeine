@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+openai
+web3
+python-dotenv
+pydantic
+slither-analyzer
+fpdf2
