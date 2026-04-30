@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { PageTransition } from '../components/PageTransition';
+// api.ts imported via ScanningPage; LandingPage only reads the file and stores it
 import type { Agent } from '../types';
 
 const STATS = [
@@ -59,7 +60,7 @@ function UploadZone({ label, accept, file, onFileChange, icon }: {
 
 export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
-  const { setAgentData } = useApp();
+  const { setAgentData, setSolFileContent } = useApp();
   const [agentGoal, setAgentGoal] = useState('');
   const [loading, setLoading] = useState(false);
   const [pythonFile, setPythonFile] = useState<File | null>(null);
@@ -109,7 +110,24 @@ export const LandingPage: React.FC = () => {
   const handleDeploy = async (forceFail: boolean = false): Promise<void> => {
     if (!agentGoal.trim() || !pythonFile || !solFile) return;
     setLoading(true);
-    await new Promise(r => setTimeout(r, 300));
+
+    // Read the .sol file content — ScanningPage will POST it to PhantomAudit
+    const readFileAsText = (file: File): Promise<string> =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(file);
+      });
+
+    try {
+      const solCode = await readFileAsText(solFile);
+      setSolFileContent(solCode);
+    } catch {
+      // If file read fails, store empty string — ScanningPage will fall back to mock
+      setSolFileContent('');
+    }
+
     const agent: Agent = {
       id: 'agent-' + Math.random().toString(36).substring(2, 9),
       name: 'agent-alpha',

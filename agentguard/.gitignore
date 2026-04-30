@@ -1,0 +1,30 @@
+# Environment variables — never commit API keys
+.env
+
+# Python virtual environment — too large, recreated via requirements.txt
+venv/
+
+# Python cache files — auto-generated, not needed
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# VS Code settings
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# pytest cache
+.pytest_cache/
+
+# distribution/packaging
+dist/
+build/
+*.egg-info/

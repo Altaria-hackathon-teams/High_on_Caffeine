@@ -9,6 +9,10 @@ interface AppContextType {
   securityLayers: SecurityLayer[];
   constitution: Constitution | null;
   isConnected: boolean;
+  // Integration state
+  solFileContent: string | null;
+  rawScanResult: Record<string, unknown> | null;
+  certResult: Record<string, unknown> | null;
   setAgentData: (agent: Agent | null) => void;
   setAuditReport: (report: AuditReport | null) => void;
   addTransaction: (transaction: Transaction) => void;
@@ -19,6 +23,9 @@ interface AppContextType {
   updateRiskScore: (score: number) => void;
   setIsConnected: (connected: boolean) => void;
   clearTransactions: () => void;
+  setSolFileContent: (content: string | null) => void;
+  setRawScanResult: (result: Record<string, unknown> | null) => void;
+  setCertResult: (result: Record<string, unknown> | null) => void;
   // legacy compat
   currentAgent: Agent | null;
   setCurrentAgent: (agent: Agent | null) => void;
@@ -34,6 +41,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [securityLayers, setSecurityLayers] = useState<SecurityLayer[]>([]);
   const [constitution, setConstitution] = useState<Constitution | null>(null);
   const [isConnected, setIsConnected] = useState(false);
+  const [solFileContent, setSolFileContent] = useState<string | null>(null);
+  const [rawScanResult, setRawScanResult] = useState<Record<string, unknown> | null>(null);
+  const [certResult, setCertResult] = useState<Record<string, unknown> | null>(null);
 
   const addTransaction = useCallback((transaction: Transaction) => {
     setTransactions((prev) => [transaction, ...prev].slice(0, 200));
@@ -63,6 +73,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     securityLayers,
     constitution,
     isConnected,
+    solFileContent,
+    rawScanResult,
+    certResult,
     setAgentData,
     setAuditReport,
     addTransaction,
@@ -73,6 +86,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateRiskScore,
     setIsConnected,
     clearTransactions,
+    setSolFileContent,
+    setRawScanResult,
+    setCertResult,
     // legacy compat aliases
     currentAgent: agentData,
     setCurrentAgent: setAgentData,

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { PageTransition } from '../components/PageTransition';
+import { PHANTOMAUDIT_API } from '../config/api';
 import type { AuditReport, Vulnerability } from '../types';
 
 const SCAN_DURATION = 8000;
@@ -77,10 +78,38 @@ const MOCK_FAIL_VULNS: Vulnerability[] = [
   },
 ];
 
+// ── Map PhantomAudit API response → frontend AuditReport type ────────────────
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapScanToAuditReport(apiResponse: any, agentId: string): AuditReport {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rawVulns: any[] = apiResponse?.scan_results?.vulnerabilities ?? [];
+  const vulns: Vulnerability[] = rawVulns.map((v, i) => ({
+    id: `vuln-${i}`,
+    severity: (v.category ?? v.severity ?? 'medium').toLowerCase() as 'critical' | 'high' | 'medium' | 'low',
+    name: (v.check ?? v.title ?? `VULNERABILITY ${i + 1}`).toUpperCase(),
+    description: v.description ?? 'No description available.',
+    exploitStory: v.exploit_story ?? v.exploitStory ?? 'No exploit story generated.',
+    attackSteps: v.attack_steps ?? [],
+    estimatedLossETH: v.estimated_loss_eth ?? 0,
+    estimatedLossUSD: v.estimated_loss_usd ?? 0,
+    affectedFunction: v.elements?.[0]?.name ?? v.affected_function ?? 'unknown',
+    location: v.elements?.[0]?.source_mapping?.filename_short ?? v.location ?? undefined,
+  }));
+
+  return {
+    agentId,
+    timestamp: new Date(apiResponse.scan_timestamp ?? Date.now()),
+    passed: apiResponse.decision_gate?.can_certify ?? apiResponse.scan_results?.is_safe_to_deploy ?? false,
+    vulnerabilities: vulns,
+    tools: apiResponse.tools_used ?? ['Slither'],
+    certificateId: (apiResponse.contract_hash ?? '').slice(0, 18) || undefined,
+  };
+}
+
 export const ScanningPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { setAuditReport, agentData } = useApp();
+  const { setAuditReport, setRawScanResult, agentData, solFileContent } = useApp();
   const forceFail = searchParams.has('fail');
 
   const [slither, setSlither] = useState(0);
@@ -90,6 +119,7 @@ export const ScanningPage: React.FC = () => {
   const [slitherStatus, setSlitherStatus] = useState(SLITHER_STATUSES[0]);
   const [agentStatus, setAgentStatus] = useState(AGENT_STATUSES[0]);
   const [done, setDone] = useState(false);
+  const [apiResult, setApiResult] = useState<Record<string, unknown> | null | 'failed'>(null);
 
   const rafRef = useRef<number | null>(null);
   const startRef = useRef<number>(0);
@@ -98,6 +128,39 @@ export const ScanningPage: React.FC = () => {
 
   // Internal buffers — never state
   const bufRef = useRef({ slither: 0, agentParsing: 0, logCount: 0, ring: 0 });
+
+  // ── Fire PhantomAudit /scan in parallel with animation ────────────────────
+  useEffect(() => {
+    let cancelled = false;
+
+    const runScan = async () => {
+      const code = solFileContent && solFileContent.trim().length > 0 ? solFileContent : null;
+      if (!code) {
+        // No real contract — mark as "failed" so animation fallback kicks in
+        setApiResult('failed');
+        return;
+      }
+      try {
+        const res = await fetch(`${PHANTOMAUDIT_API}/scan`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contract_code: code }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!cancelled) {
+          setRawScanResult(data as Record<string, unknown>);
+          setApiResult(data as Record<string, unknown>);
+        }
+      } catch {
+        if (!cancelled) setApiResult('failed');
+      }
+    };
+
+    runScan();
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const tick = useCallback((ts: number): void => {
     if (startRef.current === 0) startRef.current = ts;
@@ -153,17 +216,36 @@ export const ScanningPage: React.FC = () => {
     }
   }, [logs]);
 
-  // Navigate when done
+  // Navigate when BOTH animation is done AND API result is available
   useEffect(() => {
     if (!done) return;
+    // Wait until API result is set (could be null if still loading)
+    if (apiResult === null) return;
+
     const id = agentData?.id || 'agent-unknown';
-    const report: AuditReport = forceFail
-      ? { agentId: id, timestamp: new Date(), passed: false, vulnerabilities: MOCK_FAIL_VULNS, tools: ['Slither', 'Mythril'] }
-      : { agentId: id, timestamp: new Date(), passed: true, vulnerabilities: [], certificateId: 'CERT-' + Math.random().toString(36).substring(2, 9).toUpperCase(), txHash: '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''), tools: ['Slither', 'Mythril'] };
+
+    let report: AuditReport;
+    if (apiResult === 'failed' || forceFail) {
+      // Fallback: use mock fail data
+      report = {
+        agentId: id,
+        timestamp: new Date(),
+        passed: false,
+        vulnerabilities: MOCK_FAIL_VULNS,
+        tools: ['Slither', 'Mythril'],
+      };
+    } else {
+      // Map real API response
+      report = mapScanToAuditReport(apiResult, id);
+    }
+
     setAuditReport(report);
-    const timer = setTimeout(() => navigate(forceFail ? '/audit/fail' : '/audit/pass'), 500);
+
+    const dest = (report.passed && apiResult !== 'failed' && !forceFail) ? '/audit/pass' : '/audit/fail';
+    const timer = setTimeout(() => navigate(dest), 500);
     return () => clearTimeout(timer);
-  }, [done, forceFail, agentData, setAuditReport, navigate]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done, apiResult, forceFail]);
 
   // Ring geometry
   const R = 62;
@@ -182,6 +264,17 @@ export const ScanningPage: React.FC = () => {
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontFamily: 'JetBrains Mono', fontSize: '11px', color: '#445060', letterSpacing: '0.2em', textTransform: 'uppercase', marginBottom: '8px' }}>PHANTOMAUDIT RUNNING</div>
           <div style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#1A2520' }}>{agentData?.pythonFile || 'agent.py'} · {agentData?.solFile || 'contract.sol'}</div>
+          {/* Show live scan indicator */}
+          {apiResult === null && solFileContent && (
+            <div style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#3B9EFF', marginTop: '4px', letterSpacing: '0.1em' }}>
+              ● LIVE SCAN IN PROGRESS
+            </div>
+          )}
+          {apiResult === 'failed' && (
+            <div style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#FFAA00', marginTop: '4px', letterSpacing: '0.1em' }}>
+              ⚠ BACKEND OFFLINE — USING DEMO DATA
+            </div>
+          )}
         </div>
 
         {/* Hex Shield + Ring */}
@@ -249,6 +342,13 @@ export const ScanningPage: React.FC = () => {
           ))}
           <span className="animate-cursor-blink" style={{ display: 'inline-block', width: '6px', height: '12px', background: '#00FF88', verticalAlign: 'middle', marginLeft: '2px' }}/>
         </div>
+
+        {/* Waiting state — animation done but API still running */}
+        {done && apiResult === null && (
+          <div style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#3B9EFF', letterSpacing: '0.15em', animation: 'pulse-dot 1.5s ease-in-out infinite' }}>
+            AWAITING SCAN RESULTS...
+          </div>
+        )}
 
       </div>
     </PageTransition>

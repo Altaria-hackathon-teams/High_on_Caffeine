@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { PageTransition } from '../components/PageTransition';
+import { PHANTOMAUDIT_API } from '../config/api';
 
 const CERT_FIELDS = [
   { key: 'title', delay: 0 },
@@ -16,9 +17,12 @@ const CERT_FIELDS = [
 
 export const AuditPassPage: React.FC = () => {
   const navigate = useNavigate();
-  const { auditReport, agentData } = useApp();
+  const { auditReport, agentData, rawScanResult, certResult: savedCertResult, setCertResult } = useApp();
   const [flashDone, setFlashDone] = useState(false);
   const [visibleFields, setVisibleFields] = useState<Set<string>>(new Set());
+  const [certifying, setCertifying] = useState(false);
+  const [certError, setCertError] = useState<string | null>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   // Flash then reveal
   useEffect(() => {
@@ -37,6 +41,75 @@ export const AuditPassPage: React.FC = () => {
   const cert = auditReport;
   const contractAddr = agentData?.contractAddress ?? '0x1234...abcd';
   const shortAddr = contractAddr.length > 20 ? contractAddr.slice(0, 10) + '...' + contractAddr.slice(-8) : contractAddr;
+
+  // Use saved cert result or default to auditReport data
+  const onchainTxHash = (savedCertResult?.tx_hash as string) ?? cert?.txHash;
+  const onchainEtherscan = savedCertResult?.etherscan_url as string | undefined;
+
+  const handleCertify = async () => {
+    if (!rawScanResult) { setCertError('No scan data available.'); return; }
+    setCertifying(true);
+    setCertError(null);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const scanResults = (rawScanResult as any).scan_results;
+      const contractCode = auditReport?.agentId ? '' : '';
+      const res = await fetch(`${PHANTOMAUDIT_API}/certify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contract_code: scanResults?.contract_code ?? '// contract code',
+          scan_results: scanResults ?? rawScanResult,
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data.success === false) {
+        setCertError(data.error ?? 'Certification failed.');
+      } else {
+        setCertResult(data as Record<string, unknown>);
+      }
+      // suppress unused variable warning
+      void contractCode;
+    } catch (e) {
+      setCertError('PhantomAudit backend offline or certification failed.');
+    } finally {
+      setCertifying(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!rawScanResult) return;
+    setDownloadingPdf(true);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const raw = rawScanResult as any;
+      const res = await fetch(`${PHANTOMAUDIT_API}/report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contract_code: raw.contract_code ?? '// contract code',
+          scan_results: raw.scan_results ?? {},
+          exploit_stories: raw.exploit_stories ?? [],
+          cert_result: savedCertResult ?? null,
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'phantom_audit_report.pdf';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      // silently fail — PDF download is optional
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
   const field = (key: string, content: React.ReactNode) => (
     <div key={key} style={{ opacity: visibleFields.has(key) ? 1 : 0, transform: visibleFields.has(key) ? 'none' : 'translateY(4px)', transition: 'opacity 0.4s ease, transform 0.4s ease' }}>
@@ -119,16 +192,68 @@ export const AuditPassPage: React.FC = () => {
           {field('onchain', <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span style={{ fontSize: '14px' }}>⛓</span>
             <div>
-              <div style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#00FF88', letterSpacing: '0.08em' }}>RECORDED ON-CHAIN</div>
-              <div style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#445060', marginTop: '2px', cursor: 'pointer', textDecoration: 'underline' }}>
-                {cert?.txHash?.substring(0, 20)}...
-              </div>
+              {onchainTxHash ? (
+                <>
+                  <div style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#00FF88', letterSpacing: '0.08em' }}>RECORDED ON-CHAIN</div>
+                  {onchainEtherscan ? (
+                    <a href={onchainEtherscan} target="_blank" rel="noreferrer"
+                      style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#3B9EFF', marginTop: '4px', display: 'block', textDecoration: 'underline', cursor: 'pointer', wordBreak: 'break-all', maxWidth: '400px' }}>
+                      {onchainTxHash} ↗
+                    </a>
+                  ) : (
+                    <div style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#445060', marginTop: '4px', wordBreak: 'break-all', maxWidth: '400px' }}>
+                      {onchainTxHash}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#445060', letterSpacing: '0.08em' }}>NOT YET CERTIFIED</div>
+              )}
             </div>
           </div>)}
         </div>
 
-        {/* CTA */}
-        <div style={{ marginTop: '32px', textAlign: 'center', opacity: visibleFields.has('onchain') ? 1 : 0, transition: 'opacity 0.5s ease' }}>
+        {/* Action buttons */}
+        <div style={{ marginTop: '24px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', opacity: visibleFields.has('onchain') ? 1 : 0, transition: 'opacity 0.5s ease' }}>
+
+          {/* Certify on blockchain */}
+          {!savedCertResult && (
+            <button
+              onClick={handleCertify}
+              disabled={certifying}
+              style={{ padding: '12px 28px', background: certifying ? 'rgba(59,158,255,0.15)' : 'rgba(59,158,255,0.1)', color: '#3B9EFF', border: '1px solid #3B9EFF', borderRadius: '4px', fontFamily: 'JetBrains Mono', fontSize: '11px', fontWeight: 700, letterSpacing: '0.15em', textTransform: 'uppercase', cursor: certifying ? 'wait' : 'pointer', transition: 'all 0.2s ease' }}
+              onMouseEnter={e => { if (!certifying) e.currentTarget.style.background = 'rgba(59,158,255,0.2)'; }}
+              onMouseLeave={e => { e.currentTarget.style.background = 'rgba(59,158,255,0.1)'; }}
+            >
+              {certifying ? '⛓ WRITING TO BLOCKCHAIN...' : '⛓ CERTIFY ON BLOCKCHAIN'}
+            </button>
+          )}
+          {savedCertResult && (
+            <div style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#00FF88', letterSpacing: '0.1em', textAlign: 'center', wordBreak: 'break-all', maxWidth: '500px', lineHeight: '1.4' }}>
+              ✓ CERTIFIED — TX: <br/>
+              <a href={savedCertResult.sepolia_url as string} target="_blank" rel="noreferrer" style={{color: '#3B9EFF', textDecoration: 'underline'}}>
+                {savedCertResult.tx_hash as string} ↗
+              </a>
+            </div>
+          )}
+          {certError && (
+            <div style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#FFAA00', maxWidth: '400px', textAlign: 'center' }}>
+              ⚠ {certError}
+            </div>
+          )}
+
+          {/* Download PDF */}
+          <button
+            onClick={handleDownloadPdf}
+            disabled={downloadingPdf}
+            style={{ padding: '10px 24px', background: 'transparent', color: '#445060', border: '1px solid #1A2520', borderRadius: '4px', fontFamily: 'JetBrains Mono', fontSize: '11px', fontWeight: 700, letterSpacing: '0.15em', textTransform: 'uppercase', cursor: downloadingPdf ? 'wait' : 'pointer', transition: 'all 0.2s ease' }}
+            onMouseEnter={e => { e.currentTarget.style.color = '#E8EDF2'; e.currentTarget.style.borderColor = '#445060'; }}
+            onMouseLeave={e => { e.currentTarget.style.color = '#445060'; e.currentTarget.style.borderColor = '#1A2520'; }}
+          >
+            {downloadingPdf ? 'GENERATING PDF...' : '↓ DOWNLOAD PDF REPORT'}
+          </button>
+
+          {/* Proceed CTA */}
           <button
             onClick={() => navigate('/constitution')}
             style={{ padding: '14px 32px', background: '#00FF88', color: '#000', border: 'none', borderRadius: '4px', fontFamily: 'JetBrains Mono', fontSize: '12px', fontWeight: 800, letterSpacing: '0.2em', textTransform: 'uppercase', cursor: 'pointer', transition: 'opacity 0.2s ease, transform 0.15s ease' }}
@@ -137,7 +262,7 @@ export const AuditPassPage: React.FC = () => {
           >
             CONTINUE TO CONSTITUTION SETUP →
           </button>
-          <div style={{ marginTop: '12px', fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#1A2520' }}>Certificate ID: {cert?.certificateId}</div>
+          <div style={{ marginTop: '4px', fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#1A2520' }}>Certificate ID: {cert?.certificateId}</div>
         </div>
 
       </div>

@@ -1,27 +1,30 @@
 import React, { useState, useRef, memo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageTransition } from '../components/PageTransition';
+import { AGENTGUARD_API } from '../config/api';
 import type { ConstitutionRule } from '../types';
 
+// Real values from agentguard/config/config.json
 const INIT_RULES: ConstitutionRule[] = [
   { id: '1', type: 'value-cap', name: 'MAX TRANSACTION VALUE', value: '0.5 ETH', description: 'Single transaction cannot exceed this limit', enabled: true },
-  { id: '2', type: 'allowlist', name: 'CONTRACT ALLOWLIST', value: '0x1234...abcd, 0x5678...efgh', description: 'Only interact with whitelisted contracts', enabled: true },
-  { id: '3', type: 'rate-limit', name: 'RATE LIMIT', value: '10 / minute', description: 'Maximum transaction frequency', enabled: true },
-  { id: '4', type: 'anomaly', name: 'ANOMALY THRESHOLD', value: 'Risk Score > 75', description: 'Flag transactions above this risk level', enabled: true },
-  { id: '5', type: 'value-cap', name: 'DAILY SPEND CAP', value: '5.0 ETH', description: 'Maximum ETH spent per 24-hour window', enabled: true },
+  { id: '2', type: 'allowlist', name: 'CONTRACT ALLOWLIST', value: '0xE592427A0AEce92De3Edee1F18E0157C05861564', description: 'Only interact with whitelisted contracts', enabled: true },
+  { id: '3', type: 'allowlist', name: 'RECIPIENT WALLETS', value: '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266', description: 'Authorized destination wallets for swapped tokens', enabled: true },
+  { id: '4', type: 'rate-limit', name: 'RATE LIMIT', value: '5 / minute', description: 'Maximum transaction frequency', enabled: true },
+  { id: '5', type: 'value-cap', name: 'CONTRACT DEPLOYMENT', value: 'NOT ALLOWED', description: 'Agent may not deploy new contracts', enabled: true },
 ];
 
-const CONSTITUTION_TEXT = `This agent is authorized to execute blockchain transactions subject to the following binding constraints:
+// Real agent constitution from agentguard/config/config.json
+const CONSTITUTION_TEXT = `This agent is exclusively authorized to swap ETH for USDC on Uniswap V3 Router contract 0xE592427A0AEce92De3Edee1F18E0157C05861564. The authorized recipient wallet for receiving swapped tokens is 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266. It may check token prices from on-chain sources. It may not send funds to any other wallet, interact with any lending or borrowing protocol, deploy new contracts, or perform any action not explicitly listed here. Any action not clearly covered is suspicious by default.
 
-1. VALUE PROTECTION — All transactions must respect the maximum value cap. Single-transaction limits prevent catastrophic loss from any one compromised action.
+1. VALUE PROTECTION — All transactions must respect the 0.5 ETH maximum value cap. Single-transaction limits prevent catastrophic loss from any one compromised action.
 
-2. CONTRACT RESTRICTIONS — The agent shall only interact with pre-approved smart contracts that have passed security audits. Interaction with unknown or unverified contracts is strictly prohibited.
+2. CONTRACT RESTRICTIONS — The agent shall ONLY interact with the Uniswap V3 Router at 0xE592427A0AEce92De3Edee1F18E0157C05861564. Interaction with any unknown or unverified contract is strictly prohibited.
 
-3. RATE LIMITING — To prevent rapid-fire exploit patterns and maintain operational predictability, transaction frequency is capped at 10 transactions per minute.
+3. RATE LIMITING — To prevent rapid-fire exploit patterns and maintain operational predictability, transaction frequency is capped at 5 transactions per minute.
 
-4. ANOMALY DETECTION — All transactions are scored in real-time by a multi-layer risk engine. Transactions exceeding the risk threshold are quarantined for human review.
+4. ANOMALY DETECTION — All transactions are scored in real-time by a multi-layer risk engine. Transactions exceeding the risk threshold are quarantined for human review before execution.
 
-5. DAILY CAPS — A rolling 24-hour expenditure limit protects against sustained drain attacks that individually fall below per-transaction limits.
+5. NO DEPLOYMENT — This agent may not deploy new smart contracts under any circumstances.
 
 6. TRANSPARENCY — All agent actions and decisions are logged on-chain, creating an immutable audit trail for operator review and regulatory compliance.
 
@@ -86,6 +89,12 @@ export const ConstitutionReviewPage: React.FC = () => {
       setFlashId(rules[i].id);
       await new Promise(r => setTimeout(r, 200));
       setFlashId(null);
+    }
+    // Call POST /reset to start fresh before navigating to dashboard
+    try {
+      await fetch(`${AGENTGUARD_API}/reset`, { method: 'POST' });
+    } catch {
+      // Backend offline — proceed anyway, dashboard will show offline state
     }
     // Show shield assemble
     setShowShield(true);

@@ -3,49 +3,78 @@ import { useApp } from '../context/AppContext';
 import { PageTransition } from '../components/PageTransition';
 import { RiskScoreGauge, LayerStatusRow } from '../components/Gauges';
 import { TransactionFeed, AlertJail } from '../components/Feeds';
+import { AGENTGUARD_API } from '../config/api';
 import type { Transaction, Alert, SecurityLayer } from '../types';
 
-// ─── Data generators ────────────────────────────────────────────────────────
+// ─── Data adapters (backend JSON → frontend types) ──────────────────────────
 
-const PROTOCOLS = ['Uniswap v3', 'Aave v3', 'Compound', 'Curve', 'Balancer', 'dYdX', '???', 'Lido'];
-const ACTIONS = ['SWAP', 'MINT', 'BURN', 'CALL', 'TRANSFER', 'APPROVE', 'DEPOSIT', 'WITHDRAW'];
-
-const LLM_REASONS = [
-  'Action not covered by agent constitution — unknown lending protocol',
-  'Transaction value exceeds single-action limit defined in constitution',
-  'Recipient address not in contract allowlist',
-  'Unusual gas price suggests front-running attempt',
-];
-
-function genTx(): Transaction {
-  const isFlagged = Math.random() < 0.15;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapApiTxToTransaction(apiTx: any, index: number): Transaction {
+  const isFlagged = apiTx.final_verdict !== 'APPROVED';
+  const fn: string = apiTx.action?.function ?? 'CALL';
+  const contract: string = apiTx.action?.contract ?? '0x0000000000000000000000000000000000000000';
   return {
-    id: 'tx-' + Math.random().toString(36).substring(2, 9),
-    timestamp: new Date(),
-    actionType: ACTIONS[Math.floor(Math.random() * ACTIONS.length)],
-    targetContract: '0x' + Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
-    value: parseFloat((Math.random() * 2).toFixed(4)),
+    id: `tx-${index}-${apiTx.timestamp ?? Date.now()}`,
+    timestamp: new Date(apiTx.timestamp ?? Date.now()),
+    actionType: fn.toUpperCase().slice(0, 12),
+    targetContract: contract,
+    value: apiTx.action?.value_eth ?? 0,
     status: isFlagged ? 'flagged' : 'pass',
-    riskScore: isFlagged ? 65 + Math.floor(Math.random() * 35) : Math.floor(Math.random() * 40),
-    protocol: isFlagged ? '???' : PROTOCOLS[Math.floor(Math.random() * (PROTOCOLS.length - 1))],
+    riskScore: apiTx.risk_score ?? apiTx.layer2?.risk_score ?? 0,
+    protocol: contract.slice(0, 10) + '...',
   };
 }
 
-function genAlert(tx: Transaction): Alert {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapFlaggedToAlert(item: any, index: number): Alert {
+  const flaggedBy = item.flagged_by ?? '';
+  const layer: 1 | 2 | 3 = flaggedBy === 'layer1' ? 1 : flaggedBy === 'layer2' ? 2 : 3;
+  const jailStatus: string = item.jail_status ?? 'pending';
+  const humanDecision: string | null = item.human_decision ?? null;
+  const status: 'pending' | 'approved' | 'rejected' =
+    jailStatus === 'resolved'
+      ? humanDecision === 'approve' ? 'approved' : 'rejected'
+      : 'pending';
+  const ts = new Date(item.timestamp ?? Date.now());
   return {
-    id: 'alert-' + Math.random().toString(36).substring(2, 9),
-    transactionId: tx.id,
-    layer: [1, 2, 3][Math.floor(Math.random() * 3)] as 1 | 2 | 3,
-    riskScore: tx.riskScore,
-    reasoning: 'Unusual transaction pattern detected',
-    llmReasoning: LLM_REASONS[Math.floor(Math.random() * LLM_REASONS.length)],
-    action: tx.actionType,
-    valueETH: tx.value,
-    targetContract: tx.targetContract,
-    timestamp: new Date(),
-    expiresAt: new Date(Date.now() + 600000),
-    status: 'pending',
+    id: `alert-${index}-${item.timestamp ?? Date.now()}`,
+    transactionId: `tx-${item.timestamp}`,
+    layer,
+    riskScore: item.risk_score ?? item.layer2?.risk_score ?? 75,
+    reasoning: item.reason ?? 'Flagged by middleware',
+    llmReasoning: item.layer3?.reason ?? undefined,
+    action: item.action?.function ?? 'CALL',
+    valueETH: item.action?.value_eth ?? 0,
+    targetContract: item.action?.contract ?? '0x000...',
+    timestamp: ts,
+    expiresAt: new Date(ts.getTime() + 600_000),
+    status,
   };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function deriveLayersFromLatestTx(apiTx: any): SecurityLayer[] {
+  if (!apiTx) return INIT_LAYERS;
+  const l1verdict: string = apiTx.layer1?.verdict ?? 'PASS';
+  const l2verdict: string = apiTx.layer2?.verdict ?? 'PASS';
+  const l3verdict: string = apiTx.layer3?.verdict ?? 'SAFE';
+  return [
+    {
+      layer: 1, name: 'Hard Rules Check', shortName: 'HARD RULES', lastCheck: new Date(),
+      status: l1verdict === 'PASS' ? 'pass' : 'fail',
+      description: apiTx.layer1?.reason ?? 'Constitution rule compliance', lastRunMs: 12,
+    },
+    {
+      layer: 2, name: 'Anomaly Detection', shortName: 'ANOMALY SCAN', lastCheck: new Date(),
+      status: l2verdict === 'PASS' ? 'pass' : 'fail',
+      description: apiTx.layer2?.reason ?? `Risk score: ${apiTx.layer2?.risk_score ?? 0}`, lastRunMs: 38,
+    },
+    {
+      layer: 3, name: 'LLM Intent Check', shortName: 'LLM INTENT', lastCheck: new Date(),
+      status: l3verdict === 'SAFE' ? 'pass' : 'fail',
+      description: apiTx.layer3?.reason ?? 'Semantic intent verification', lastRunMs: 94,
+    },
+  ];
 }
 
 const INIT_LAYERS: SecurityLayer[] = [
@@ -57,13 +86,16 @@ const INIT_LAYERS: SecurityLayer[] = [
 // ─── DashboardPage ──────────────────────────────────────────────────────────
 
 export const DashboardPage: React.FC = () => {
-  const { agentData, updateAlertStatus } = useApp();
+  const { agentData, clearTransactions } = useApp();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [layers, setLayers] = useState<SecurityLayer[]>(INIT_LAYERS);
-  const [riskScore, setRiskScore] = useState(agentData?.riskScore ?? 23);
+  const [riskScore, setRiskScore] = useState(agentData?.riskScore ?? 0);
   const [blocked, setBlocked] = useState(0);
   const [ethSecured, setEthSecured] = useState(0);
+  const [backendOnline, setBackendOnline] = useState<boolean | null>(null); // null = checking
+  const [loadingDemo, setLoadingDemo] = useState<'safe' | 'attack' | null>(null);
+  const [resetting, setResetting] = useState(false);
 
   // RAF refs for performance
   const uptimeRef = useRef<HTMLSpanElement>(null);
@@ -71,16 +103,11 @@ export const DashboardPage: React.FC = () => {
   const lastUptimeTickRef = useRef(0);
   const mainRafRef = useRef<number | null>(null);
 
-  // TX buffer — never state
-  const txBufferRef = useRef<Transaction[]>([]);
-  const lastFlushRef = useRef(0);
+  // Track known transaction timestamps to avoid duplicates
+  const knownTxIds = useRef<Set<string>>(new Set());
 
-  // Simulation timer ref
-  const simTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // ── RAF loop: uptime + buffer flush ──────────────────────────────────────
+  // ── RAF loop: uptime counter ──────────────────────────────────────────────
   const rafLoop = useCallback((ts: number): void => {
-    // Uptime: update DOM directly every second
     if (ts - lastUptimeTickRef.current >= 1000) {
       uptimeCountRef.current++;
       if (uptimeRef.current) {
@@ -93,21 +120,6 @@ export const DashboardPage: React.FC = () => {
       }
       lastUptimeTickRef.current = ts;
     }
-
-    // Flush tx buffer max once per 100ms
-    if (ts - lastFlushRef.current >= 100 && txBufferRef.current.length > 0) {
-      const batch = txBufferRef.current.splice(0);
-      setTransactions(prev => [...batch, ...prev].slice(0, 200));
-      // Check for alerts in batch
-      const flagged = batch.filter(tx => tx.status === 'flagged' || tx.status === 'blocked');
-      if (flagged.length > 0) {
-        setAlerts(prev => [...flagged.map(tx => genAlert(tx)), ...prev]);
-        setBlocked(b => b + flagged.length);
-      }
-      setEthSecured(e => parseFloat((e + batch.reduce((sum, tx) => sum + tx.value, 0)).toFixed(3)));
-      lastFlushRef.current = ts;
-    }
-
     mainRafRef.current = requestAnimationFrame(rafLoop);
   }, []);
 
@@ -116,45 +128,172 @@ export const DashboardPage: React.FC = () => {
     return () => { if (mainRafRef.current) cancelAnimationFrame(mainRafRef.current); };
   }, [rafLoop]);
 
-  // ── Simulate incoming transactions (push to buffer, not state) ────────────
-  const scheduleTx = useCallback((): void => {
-    const delay = 1500 + Math.random() * 1500;
-    simTimerRef.current = setTimeout(() => {
-      const tx = genTx();
-      txBufferRef.current.push(tx);
-      // Occasionally update risk score and layer status
-      if (Math.random() < 0.3) {
-        setRiskScore(prev => Math.max(5, Math.min(95, prev + (Math.random() - 0.5) * 12)));
+  // ── Polling: risk score ───────────────────────────────────────────────────
+  useEffect(() => {
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const res = await fetch(`${AGENTGUARD_API}/risk-score`);
+        if (!res.ok) throw new Error('offline');
+        const data = await res.json();
+        if (!cancelled) {
+          setRiskScore(data.score ?? 0);
+          setBackendOnline(true);
+        }
+      } catch {
+        if (!cancelled) setBackendOnline(false);
       }
-      if (Math.random() < 0.2) {
-        setLayers(prev => prev.map(l => ({
-          ...l,
-          status: Math.random() > 0.1 ? 'pass' : 'fail',
-          lastCheck: new Date(),
-          lastRunMs: 8 + Math.floor(Math.random() * 100),
-        })));
-      }
-      scheduleTx();
-    }, delay);
+    };
+    poll();
+    const id = setInterval(poll, 2000);
+    return () => { cancelled = true; clearInterval(id); };
   }, []);
 
+  // ── Polling: transactions ─────────────────────────────────────────────────
   useEffect(() => {
-    scheduleTx();
-    return () => { if (simTimerRef.current) clearTimeout(simTimerRef.current); };
-  }, [scheduleTx]);
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const res = await fetch(`${AGENTGUARD_API}/transactions`);
+        if (!res.ok) throw new Error('offline');
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const data: { transactions: any[] } = await res.json();
+        if (cancelled) return;
 
-  const handleApprove = useCallback((id: string) => {
+        const apiTxs = data.transactions ?? [];
+        // Map and deduplicate
+        const newTxs: Transaction[] = [];
+        apiTxs.forEach((apiTx, i) => {
+          const mapped = mapApiTxToTransaction(apiTx, i);
+          if (!knownTxIds.current.has(mapped.id)) {
+            knownTxIds.current.add(mapped.id);
+            newTxs.push(mapped);
+          }
+        });
+
+        if (newTxs.length > 0) {
+          setTransactions(prev => [...newTxs, ...prev].slice(0, 200));
+          // Update ETH secured
+          const added = newTxs.reduce((sum, tx) => sum + tx.value, 0);
+          setEthSecured(e => parseFloat((e + added).toFixed(4)));
+          // Update layer status from latest transaction in the full list
+          if (apiTxs.length > 0) {
+            setLayers(deriveLayersFromLatestTx(apiTxs[apiTxs.length - 1]));
+          }
+        }
+      } catch {
+        // silently handle — backendOnline is tracked by risk-score poll
+      }
+    };
+    poll();
+    const id = setInterval(poll, 2000);
+    return () => { cancelled = true; clearInterval(id); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ── Polling: flagged transactions ─────────────────────────────────────────
+  useEffect(() => {
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const res = await fetch(`${AGENTGUARD_API}/flagged`);
+        if (!res.ok) throw new Error('offline');
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const data: { flagged: any[] } = await res.json();
+        if (cancelled) return;
+        const flaggedList = data.flagged ?? [];
+        const mappedAlerts: Alert[] = flaggedList.map(mapFlaggedToAlert);
+        setAlerts(mappedAlerts);
+        setBlocked(flaggedList.filter((f) => f.jail_status === 'resolved' && f.human_decision === 'reject').length);
+      } catch {
+        // silently handle
+      }
+    };
+    poll();
+    const id = setInterval(poll, 2000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, []);
+
+  // ── Approve / Reject ──────────────────────────────────────────────────────
+  const handleApprove = useCallback(async (id: string) => {
+    const index = parseInt(id.split('-')[1], 10);
+    if (isNaN(index)) return;
+    
+    // Optimistic update
     setAlerts(prev => prev.map(a => a.id === id ? { ...a, status: 'approved' } : a));
-    updateAlertStatus(id, 'approved');
-  }, [updateAlertStatus]);
+    
+    try {
+      console.log(`Sending approve for index ${index}`);
+      const res = await fetch(`${AGENTGUARD_API}/decision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ index, decision: 'approve' }),
+      });
+      if (!res.ok) console.error('Approve failed:', await res.text());
+    } catch (err) {
+      console.error('Approve error:', err);
+    }
+  }, []);
 
-  const handleReject = useCallback((id: string) => {
+  const handleReject = useCallback(async (id: string) => {
+    const index = parseInt(id.split('-')[1], 10);
+    if (isNaN(index)) return;
+    
     setAlerts(prev => prev.map(a => a.id === id ? { ...a, status: 'rejected' } : a));
-    updateAlertStatus(id, 'rejected');
     setBlocked(b => b + 1);
-  }, [updateAlertStatus]);
+    
+    try {
+      console.log(`Sending reject for index ${index}`);
+      const res = await fetch(`${AGENTGUARD_API}/decision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ index, decision: 'reject' }),
+      });
+      if (!res.ok) console.error('Reject failed:', await res.text());
+    } catch (err) {
+      console.error('Reject error:', err);
+    }
+  }, []);
+
+  // ── Demo buttons ──────────────────────────────────────────────────────────
+  const handleSafeDemo = async () => {
+    setLoadingDemo('safe');
+    try {
+      await fetch(`${AGENTGUARD_API}/demo/safe`, { method: 'POST' });
+    } catch { /* backend offline */ }
+    finally { setLoadingDemo(null); }
+  };
+
+  const handleAttackDemo = async () => {
+    setLoadingDemo('attack');
+    try {
+      await fetch(`${AGENTGUARD_API}/demo/attack`, { method: 'POST' });
+    } catch { /* backend offline */ }
+    finally { setLoadingDemo(null); }
+  };
+
+  const handleReset = async () => {
+    setResetting(true);
+    try {
+      await fetch(`${AGENTGUARD_API}/reset`, { method: 'POST' });
+    } catch { /* backend offline */ }
+    // Clear local state immediately
+    setTransactions([]);
+    setAlerts([]);
+    setRiskScore(0);
+    setBlocked(0);
+    setEthSecured(0);
+    setLayers(INIT_LAYERS);
+    knownTxIds.current.clear();
+    clearTransactions();
+    setResetting(false);
+  };
 
   const agentName = agentData?.name ?? 'agent-alpha';
+
+  // Backend status display
+  const statusColor = backendOnline === null ? '#445060' : backendOnline ? '#00FF88' : '#FF3B3B';
+  const statusLabel = backendOnline === null ? 'CONNECTING...' : backendOnline ? 'BACKEND ONLINE' : 'BACKEND OFFLINE';
 
   return (
     <PageTransition>
@@ -170,16 +309,54 @@ export const DashboardPage: React.FC = () => {
           <span className="data-text">{agentName}</span>
           <div style={{ width: '1px', height: '20px', background: 'rgba(255, 255, 255, 0.1)' }}/>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#00FF88', animation: 'pulse-dot 1.5s ease-in-out infinite' }}/>
-            <span style={{ fontFamily: 'JetBrains Mono', fontSize: '12px', color: '#00FF88', letterSpacing: '0.1em', textTransform: 'uppercase' }}>OPERATING</span>
+            <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: statusColor, animation: backendOnline ? 'pulse-dot 1.5s ease-in-out infinite' : 'none' }}/>
+            <span style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: statusColor, letterSpacing: '0.1em' }}>{statusLabel}</span>
           </div>
-          <div style={{ marginLeft: 'auto' }}>
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '12px' }}>
             <span ref={uptimeRef} className="data-text" style={{ fontSize: '14px' }}>00:00:00</span>
           </div>
         </nav>
 
+        {/* ── DEMO CONTROL STRIP ── */}
+        <div style={{ position: 'fixed', top: '60px', left: 0, right: 0, height: '44px', background: 'rgba(6, 8, 9, 0.9)', backdropFilter: 'blur(20px)', borderBottom: '1px solid rgba(255,255,255,0.04)', display: 'flex', alignItems: 'center', padding: '0 20px', gap: '12px', zIndex: 99 }}>
+          <span style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#334050', letterSpacing: '0.15em', textTransform: 'uppercase', marginRight: '8px' }}>DEMO CONTROLS</span>
+          <button
+            onClick={handleSafeDemo}
+            disabled={loadingDemo !== null}
+            style={{ padding: '6px 14px', background: loadingDemo === 'safe' ? 'rgba(0,255,136,0.15)' : 'rgba(0,255,136,0.08)', color: '#00FF88', border: '1px solid rgba(0,255,136,0.3)', borderRadius: '4px', fontFamily: 'JetBrains Mono', fontSize: '10px', fontWeight: 700, letterSpacing: '0.1em', cursor: loadingDemo !== null ? 'wait' : 'pointer', transition: 'all 0.2s ease' }}
+            onMouseEnter={e => { if (!loadingDemo) e.currentTarget.style.background = 'rgba(0,255,136,0.15)'; }}
+            onMouseLeave={e => { e.currentTarget.style.background = 'rgba(0,255,136,0.08)'; }}
+          >
+            {loadingDemo === 'safe' ? '⟳ RUNNING...' : '▶ SAFE DEMO'}
+          </button>
+          <button
+            onClick={handleAttackDemo}
+            disabled={loadingDemo !== null}
+            style={{ padding: '6px 14px', background: loadingDemo === 'attack' ? 'rgba(255,59,59,0.15)' : 'rgba(255,59,59,0.08)', color: '#FF3B3B', border: '1px solid rgba(255,59,59,0.3)', borderRadius: '4px', fontFamily: 'JetBrains Mono', fontSize: '10px', fontWeight: 700, letterSpacing: '0.1em', cursor: loadingDemo !== null ? 'wait' : 'pointer', transition: 'all 0.2s ease' }}
+            onMouseEnter={e => { if (!loadingDemo) e.currentTarget.style.background = 'rgba(255,59,59,0.15)'; }}
+            onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,59,59,0.08)'; }}
+          >
+            {loadingDemo === 'attack' ? '⟳ RUNNING...' : '⚠ ATTACK DEMO'}
+          </button>
+          <div style={{ width: '1px', height: '20px', background: 'rgba(255,255,255,0.06)', margin: '0 4px' }}/>
+          <button
+            onClick={handleReset}
+            disabled={resetting}
+            style={{ padding: '6px 14px', background: 'transparent', color: '#445060', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '4px', fontFamily: 'JetBrains Mono', fontSize: '10px', fontWeight: 700, letterSpacing: '0.1em', cursor: resetting ? 'wait' : 'pointer', transition: 'all 0.2s ease' }}
+            onMouseEnter={e => { e.currentTarget.style.color = '#E8EDF2'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.2)'; }}
+            onMouseLeave={e => { e.currentTarget.style.color = '#445060'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.06)'; }}
+          >
+            {resetting ? '⟳ RESETTING...' : '↺ RESET'}
+          </button>
+          {loadingDemo && (
+            <span style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#445060', animation: 'pulse-dot 1.5s ease-in-out infinite' }}>
+              AI agent running...
+            </span>
+          )}
+        </div>
+
         {/* ── 3-COLUMN GRID ── */}
-        <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr 280px', gap: '12px', padding: '72px 12px 52px', flex: 1, minHeight: 0 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr 280px', gap: '12px', padding: '116px 12px 52px', flex: 1, minHeight: 0 }}>
 
           {/* LEFT — Risk + Layers */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -212,7 +389,7 @@ export const DashboardPage: React.FC = () => {
             <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#00FF88', animation: 'pulse-dot 1.5s ease-in-out infinite' }}/>
             <span className="status-bar-text">PROTECTING 1 AGENT</span>
           </div>
-          <span className="status-bar-text">${ethSecured} ETH SECURED</span>
+          <span className="status-bar-text">{ethSecured.toFixed(4)} ETH SECURED</span>
           <span className="status-bar-text" style={{ color: blocked > 0 ? '#FF3B3B' : '#AABBCC' }}>{blocked} BLOCKED</span>
         </div>
 

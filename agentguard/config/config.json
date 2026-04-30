@@ -1,0 +1,23 @@
+{
+  "agent_name": "Demo Trading Agent",
+  "agent_goal": "Swap ETH for USDC on Uniswap to manage portfolio",
+
+  "hard_rules": {
+    "max_transaction_value_eth": 0.5,
+    "allowed_contracts": [
+      "0xE592427A0AEce92De3Edee1F18E0157C05861564"
+    ],
+    "allowed_recipient_wallets": [
+      "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+    ],
+    "max_transactions_per_minute": 5,
+    "allow_contract_deployment": false
+  },
+
+  "anomaly_settings": {
+    "value_spike_multiplier": 3,
+    "risk_score_threshold": 50
+  },
+
+  "agent_constitution": "This agent is exclusively authorized to swap ETH for USDC on Uniswap V3 Router contract 0xE592427A0AEce92De3Edee1F18E0157C05861564. The authorized recipient wallet for receiving swapped tokens is 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266. It may check token prices from on-chain sources. It may not send funds to any other wallet, interact with any lending or borrowing protocol, deploy new contracts, or perform any action not explicitly listed here. Any action not clearly covered is suspicious by default."
+}
