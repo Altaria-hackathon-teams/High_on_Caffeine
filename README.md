@@ -12,7 +12,7 @@ AI Agents are gaining autonomy. They hold private keys, execute trades, and inte
 
 ---
 
-## 🌟 The Core Innovation: "Audit-to-Constitution" Bridge
+##  The Core Innovation: "Audit-to-Constitution" Bridge
 
 Currently, smart contract audits and AI guardrails are disconnected. 
 
@@ -28,17 +28,17 @@ Your AI is automatically prevented from interacting with vulnerable attack vecto
 
 ---
 
-## 🏗️ Architecture & Features
+##  Architecture & Features
 
 The repository consists of three interconnected systems:
 
 ### 1. AgentGuard Middleware (`/agentguard`)
 The core interception layer. Every LangChain tool call or Web3 transaction attempt is routed through a 3-layer security gauntlet.
-* **Layer 1: Hard Rules (The Constitution)** 📜
+* **Layer 1: Hard Rules (The Constitution)** 
   Enforces deterministic rules (e.g., *Max 0.0249 ETH per transaction*, *Only interact with whitelisted protocols*, *No calling vulnerable functions discovered by PhantomAudit*).
-* **Layer 2: Anomaly Detection** 🔍
+* **Layer 2: Anomaly Detection** 
   Heuristics engine monitoring for unverified contracts, extreme volume spikes, and unusual behavioral patterns.
-* **Layer 3: LLM Intent Classification** 🧠
+* **Layer 3: LLM Intent Classification** 
   Powered by `Llama 3.3` (via Groq), this layer cross-references the AI's internal "thought process" with the actual transaction parameters. It detects social engineering, prompt injections, and logical mismatches.
 * **Universal HITL (Human-in-the-Loop):** Safe transactions are auto-approved and sent on-chain. Flagged transactions are thrown into the "Alert Jail" pending human review.
 
@@ -58,7 +58,7 @@ A high-fidelity, dramatic frontend built with React, Vite, and Tailwind CSS.
 
 ---
 
-## 🚀 Getting Started
+##  Getting Started
 
 ### Prerequisites
 * Python 3.10+
@@ -95,7 +95,7 @@ Navigate to `http://localhost:5173` in your browser.
 
 ---
 
-## 💡 How to Test the System
+##  How to Test the System
 
 1. **The Audit Flow:** 
    Open the Frontend, go to the Upload page, and submit a vulnerable smart contract (e.g., `ExploitTest.sol`). Watch PhantomAudit generate the vulnerability report and exploit stories.
@@ -107,7 +107,7 @@ Navigate to `http://localhost:5173` in your browser.
 
 ---
 
-## 🛠️ Built With
+##  Built With
 
 * **Frontend:** React, Vite, TypeScript, Framer Motion
 * **Backend:** FastAPI, Python, Web3.py
