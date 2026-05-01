@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { PageTransition } from '../components/PageTransition';
 import { RiskScoreGauge, LayerStatusRow } from '../components/Gauges';
@@ -111,9 +111,7 @@ export const DashboardPage: React.FC = () => {
   const [loadingDemo, setLoadingDemo] = useState<'safe' | 'attack' | null>(null);
   const [lastApproveTx, setLastApproveTx] = useState<{ hash: string; url: string } | null>(null);
 
-  // Track known transaction timestamps to avoid duplicates
   const knownTxIds = useRef<Set<string>>(new Set());
-
 
   // ── Polling: risk score ───────────────────────────────────────────────────
   useEffect(() => {
@@ -123,10 +121,7 @@ export const DashboardPage: React.FC = () => {
         const res = await fetch(`${AGENTGUARD_API}/risk-score`);
         if (!res.ok) throw new Error('offline');
         const data = await res.json();
-        if (!cancelled) {
-          setRiskScore(data.score ?? 0);
-          setBackendOnline(true);
-        }
+        if (!cancelled) { setRiskScore(data.score ?? 0); setBackendOnline(true); }
       } catch {
         if (!cancelled) setBackendOnline(false);
       }
@@ -146,7 +141,6 @@ export const DashboardPage: React.FC = () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const data: { transactions: any[] } = await res.json();
         if (cancelled) return;
-
         const apiTxs = data.transactions ?? [];
         const newTxs: Transaction[] = [];
         apiTxs.forEach((apiTx, i) => {
@@ -156,15 +150,12 @@ export const DashboardPage: React.FC = () => {
             newTxs.push(mapped);
           }
         });
-
         if (newTxs.length > 0) {
           setTransactions(prev => [...newTxs, ...prev].slice(0, 200));
           const added = newTxs.reduce((sum, tx) => sum + tx.value, 0);
           setEthSecured(e => parseFloat((e + added).toFixed(6)));
         }
-      } catch {
-        // silently handle
-      }
+      } catch { /* silently handle */ }
     };
     poll();
     const id = setInterval(poll, 5000);
@@ -172,8 +163,7 @@ export const DashboardPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── Polling: flagged/all intercepted transactions ─────────────────────────
-  // In HITL model, /flagged contains ALL intercepted items (safe + flagged)
+  // ── Polling: flagged ──────────────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false;
     const poll = async () => {
@@ -187,18 +177,10 @@ export const DashboardPage: React.FC = () => {
         const mappedAlerts: Alert[] = flaggedList.map(mapFlaggedToAlert);
         setAlerts(mappedAlerts);
         setBlocked(flaggedList.filter((f) => f.jail_status === 'resolved' && f.human_decision === 'reject').length);
-
-        // Derive layer status from the LATEST intercepted transaction (any type)
-        if (flaggedList.length > 0) {
-          setLayers(deriveLayersFromLatestTx(flaggedList[flaggedList.length - 1]));
-        }
-
-        // Also feed ALL intercepted tx into the transaction log display
+        if (flaggedList.length > 0) setLayers(deriveLayersFromLatestTx(flaggedList[flaggedList.length - 1]));
         const allIntercepted: Transaction[] = flaggedList.map((tx, i) => mapApiTxToTransaction(tx, i + 10000));
         setTransactions(allIntercepted.slice(0, 200).reverse());
-      } catch {
-        // silently handle
-      }
+      } catch { /* silently handle */ }
     };
     poll();
     const id = setInterval(poll, 5000);
@@ -209,12 +191,8 @@ export const DashboardPage: React.FC = () => {
   const handleApprove = useCallback(async (id: string) => {
     const index = parseInt(id.split('-')[1], 10);
     if (isNaN(index)) return;
-
-    // Optimistic update
     setAlerts(prev => prev.map(a => a.id === id ? { ...a, status: 'approved' } : a));
-
     try {
-      console.log(`Sending approve for index ${index}`);
       const res = await fetch(`${AGENTGUARD_API}/decision`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -222,35 +200,24 @@ export const DashboardPage: React.FC = () => {
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.tx_hash && data.sepolia_url) {
-          setLastApproveTx({ hash: data.tx_hash, url: data.sepolia_url });
-        }
-      } else {
-        console.error('Approve failed:', await res.text());
-      }
-    } catch (err) {
-      console.error('Approve error:', err);
-    }
+        if (data.tx_hash && data.sepolia_url) setLastApproveTx({ hash: data.tx_hash, url: data.sepolia_url });
+      } else { console.error('Approve failed:', await res.text()); }
+    } catch (err) { console.error('Approve error:', err); }
   }, []);
 
   const handleReject = useCallback(async (id: string) => {
     const index = parseInt(id.split('-')[1], 10);
     if (isNaN(index)) return;
-
     setAlerts(prev => prev.map(a => a.id === id ? { ...a, status: 'rejected' } : a));
     setBlocked(b => b + 1);
-
     try {
-      console.log(`Sending reject for index ${index}`);
       const res = await fetch(`${AGENTGUARD_API}/decision`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ index, decision: 'reject' }),
       });
       if (!res.ok) console.error('Reject failed:', await res.text());
-    } catch (err) {
-      console.error('Reject error:', err);
-    }
+    } catch (err) { console.error('Reject error:', err); }
   }, []);
 
   // ── Demo buttons ──────────────────────────────────────────────────────────
@@ -275,116 +242,516 @@ export const DashboardPage: React.FC = () => {
     finally { setLoadingDemo(null); }
   };
 
-
   const agentName = agentData?.name ?? 'agent-alpha';
-
-  // Backend status display
-  const statusColor = backendOnline === null ? '#445060' : backendOnline ? '#00FF88' : '#FF3B3B';
-  const statusLabel = backendOnline === null ? 'CONNECTING...' : backendOnline ? 'BACKEND ONLINE' : 'BACKEND OFFLINE';
+  const statusColor = backendOnline === null
+    ? 'rgba(255,255,255,0.25)'
+    : backendOnline ? '#00FF88' : '#EF4444';
+  const statusLabel = backendOnline === null
+    ? 'CONNECTING...'
+    : backendOnline ? 'BACKEND ONLINE' : 'BACKEND OFFLINE';
+  const hasPendingAlerts = alerts.some(a => a.status === 'pending');
 
   return (
     <PageTransition>
-      <div style={{ minHeight: '100vh', background: '#060809', display: 'flex', flexDirection: 'column' }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=Bebas+Neue&display=swap');
+
+        .dash-root {
+          min-height: 100vh;
+          background: #080A0E;
+          color: #E2E8F0;
+          position: relative;
+        }
+
+        /* Same grid texture as AuditFailPage, green-tinted */
+        .dash-root::before {
+          content: '';
+          position: fixed; inset: 0;
+          background-image:
+            linear-gradient(rgba(0,255,136,0.018) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(0,255,136,0.018) 1px, transparent 1px);
+          background-size: 60px 60px;
+          pointer-events: none;
+          z-index: 0;
+        }
+
+        /* ── Keyframes — same names as AuditFailPage ── */
+        @keyframes banner-pulse {
+          0%, 100% { opacity: 1; }
+          50%       { opacity: 0.7; }
+        }
+        @keyframes pulse-dot {
+          0%, 100% { opacity: 1; }
+          50%       { opacity: 0.4; }
+        }
+        @keyframes fade-up {
+          from { opacity: 0; transform: translateY(12px); }
+          to   { opacity: 1; transform: translateY(0); }
+        }
+
+        .fade-up { animation: fade-up 0.5s ease forwards; }
+        .d1 { animation-delay: 0.05s; opacity: 0; }
+        .d2 { animation-delay: 0.15s; opacity: 0; }
+        .d3 { animation-delay: 0.28s; opacity: 0; }
+        .d4 { animation-delay: 0.42s; opacity: 0; }
+
+        /* ── Navbar: exact AuditFailPage spec ── */
+        .dash-nav {
+          position: sticky;
+          top: 0; z-index: 100;
+          height: 60px;
+          display: flex; align-items: center;
+          padding: 0 40px;
+          justify-content: space-between;
+          background: rgba(8,10,14,0.88);
+          border-bottom: 1px solid rgba(255,255,255,0.05);
+          backdrop-filter: blur(12px);
+        }
+
+        /* ── Demo strip: exact original spec ── */
+        .dash-demo-strip {
+          position: sticky;
+          top: 60px; z-index: 99;
+          height: 44px;
+          background: rgba(8,10,14,0.92);
+          border-bottom: 1px solid rgba(255,255,255,0.04);
+          backdrop-filter: blur(12px);
+          display: flex; align-items: center;
+          padding: 0 40px; gap: 10px;
+        }
+
+        /* ── Cards: exact AuditFailPage summary-card ── */
+        .dash-card {
+          background: rgba(255,255,255,0.015);
+          border: 1px solid rgba(255,255,255,0.06);
+          border-radius: 12px;
+          overflow: hidden;
+        }
+
+        .dash-card-header {
+          padding: 13px 18px;
+          border-bottom: 1px solid rgba(255,255,255,0.05);
+          background: rgba(255,255,255,0.012);
+          display: flex; align-items: center; justify-content: space-between;
+        }
+
+        /* ── Demo buttons ── */
+        .demo-btn {
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 10px; font-weight: 700;
+          letter-spacing: 0.1em;
+          padding: 6px 16px; border-radius: 4px;
+          cursor: pointer; transition: all 0.2s ease;
+        }
+        .demo-btn:disabled { opacity: 0.4; cursor: wait; }
+
+        .demo-btn-safe {
+          background: rgba(0,255,136,0.07);
+          color: #00FF88;
+          border: 1px solid rgba(0,255,136,0.28);
+        }
+        .demo-btn-safe:hover:not(:disabled) {
+          background: rgba(0,255,136,0.14);
+          box-shadow: 0 0 12px rgba(0,255,136,0.1);
+        }
+
+        .demo-btn-attack {
+          background: rgba(239,68,68,0.07);
+          color: #EF4444;
+          border: 1px solid rgba(239,68,68,0.28);
+        }
+        .demo-btn-attack:hover:not(:disabled) {
+          background: rgba(239,68,68,0.14);
+          box-shadow: 0 0 12px rgba(239,68,68,0.1);
+        }
+
+        /* ── Status bar: exact original spec ── */
+        .dash-status-bar {
+          position: fixed;
+          bottom: 0; left: 0; right: 0;
+          height: 40px;
+          background: rgba(8,10,14,0.92);
+          backdrop-filter: blur(12px);
+          border-top: 1px solid rgba(255,255,255,0.05);
+          display: flex; align-items: center;
+          justify-content: space-between;
+          padding: 0 40px; z-index: 100;
+        }
+      `}</style>
+
+      <div className="dash-root">
+
+        {/* Ambient orbs — exact AuditFailPage positioning/colors */}
+        <div style={{
+          position: 'fixed', top: '15%', left: '30%',
+          width: 500, height: 500, borderRadius: '50%',
+          background: 'radial-gradient(circle, rgba(0,255,136,0.04) 0%, transparent 70%)',
+          filter: 'blur(80px)', pointerEvents: 'none', zIndex: 0,
+        }} />
+        <div style={{
+          position: 'fixed', bottom: '10%', right: '10%',
+          width: 400, height: 400, borderRadius: '50%',
+          background: 'radial-gradient(circle, rgba(245,158,11,0.03) 0%, transparent 70%)',
+          filter: 'blur(80px)', pointerEvents: 'none', zIndex: 0,
+        }} />
 
         {/* ── NAVBAR ── */}
-        <nav style={{ position: 'fixed', top: 0, left: 0, right: 0, height: '60px', background: 'rgba(6, 8, 9, 0.85)', backdropFilter: 'blur(24px)', borderBottom: '1px solid rgba(255, 255, 255, 0.06)', display: 'flex', alignItems: 'center', padding: '0 20px', gap: '16px', zIndex: 100, flexShrink: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2L4 5.5V12c0 4.5 3.2 8.5 8 9.8C16.8 20.5 20 16.5 20 12V5.5L12 2z" stroke="#00FF88" strokeWidth="1.5" /></svg>
-            <span className="section-header" style={{ letterSpacing: '0.15em' }}>AGENTGUARD</span>
+        <nav className="dash-nav">
+
+          {/* Logo + wordmark */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2L4 5.5V12c0 4.5 3.2 8.5 8 9.8C16.8 20.5 20 16.5 20 12V5.5L12 2z"
+                stroke="url(#dashShield)" strokeWidth="1.5" fill="none" />
+              <path d="M9 12l2 2 4-4" stroke="url(#dashShield)" strokeWidth="1.5" strokeLinecap="round" />
+              <defs>
+                <linearGradient id="dashShield" x1="4" y1="2" x2="20" y2="22" gradientUnits="userSpaceOnUse">
+                  <stop stopColor="#00FF88" /><stop offset="1" stopColor="#F59E0B" />
+                </linearGradient>
+              </defs>
+            </svg>
+            <span style={{
+              fontFamily: "'Space Grotesk', sans-serif",
+              fontSize: 15, fontWeight: 700, letterSpacing: '0.06em', color: '#E2E8F0',
+            }}>AgentGuard</span>
           </div>
-          <div style={{ width: '1px', height: '20px', background: 'rgba(255, 255, 255, 0.1)' }} />
-          <span className="data-text">{agentName}</span>
-          <div style={{ width: '1px', height: '20px', background: 'rgba(255, 255, 255, 0.1)' }} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: statusColor, animation: backendOnline ? 'pulse-dot 1.5s ease-in-out infinite' : 'none' }} />
-            <span style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: statusColor, letterSpacing: '0.1em' }}>{statusLabel}</span>
+
+          {/* Breadcrumb — same pattern as AuditFailPage */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {['UPLOAD', 'AUDIT', 'MONITOR', 'DEPLOY'].map((s, i) => (
+              <React.Fragment key={s}>
+                <span style={{
+                  fontFamily: "'JetBrains Mono', monospace",
+                  fontSize: 9, letterSpacing: '0.12em',
+                  color: i === 2 ? '#00FF88' : i < 2 ? 'rgba(0,255,136,0.35)' : 'rgba(255,255,255,0.2)',
+                  fontWeight: i === 2 ? 700 : 400,
+                }}>{s}</span>
+                {i < 3 && <span style={{ color: 'rgba(255,255,255,0.1)', fontSize: 10 }}>›</span>}
+              </React.Fragment>
+            ))}
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '12px' }}>
+
+          {/* Right: agent name + status pill */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <span style={{
+              fontFamily: "'JetBrains Mono', monospace",
+              fontSize: 10, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.06em',
+            }}>{agentName}</span>
+
+            {/* Status pill — mirrors AuditFailPage "CERT DENIED" pill */}
+            <div style={{
+              display: 'inline-flex', alignItems: 'center', gap: 7,
+              padding: '5px 12px',
+              border: `1px solid ${backendOnline ? 'rgba(0,255,136,0.3)' : backendOnline === false ? 'rgba(239,68,68,0.3)' : 'rgba(255,255,255,0.1)'}`,
+              borderRadius: 4,
+              background: backendOnline ? 'rgba(0,255,136,0.06)' : backendOnline === false ? 'rgba(239,68,68,0.06)' : 'rgba(255,255,255,0.03)',
+              fontFamily: "'JetBrains Mono', monospace",
+              fontSize: 10, letterSpacing: '0.15em', color: statusColor,
+            }}>
+              <div style={{
+                width: 6, height: 6, borderRadius: '50%',
+                background: statusColor,
+                boxShadow: `0 0 6px ${statusColor}88`,
+                animation: backendOnline ? 'banner-pulse 1.5s ease-in-out infinite' : 'none',
+              }} />
+              {statusLabel}
+            </div>
           </div>
         </nav>
 
-        {/* ── DEMO CONTROL STRIP ── */}
-        <div style={{ position: 'fixed', top: '60px', left: 0, right: 0, height: '44px', background: 'rgba(6, 8, 9, 0.9)', backdropFilter: 'blur(20px)', borderBottom: '1px solid rgba(255,255,255,0.04)', display: 'flex', alignItems: 'center', padding: '0 20px', gap: '12px', zIndex: 99 }}>
-          <span style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#334050', letterSpacing: '0.15em', textTransform: 'uppercase', marginRight: '8px' }}>DEMO CONTROLS</span>
-          <button
-            onClick={handleSafeDemo}
-            disabled={loadingDemo !== null}
-            style={{ padding: '6px 14px', background: loadingDemo === 'safe' ? 'rgba(0,255,136,0.15)' : 'rgba(0,255,136,0.08)', color: '#00FF88', border: '1px solid rgba(0,255,136,0.3)', borderRadius: '4px', fontFamily: 'JetBrains Mono', fontSize: '10px', fontWeight: 700, letterSpacing: '0.1em', cursor: loadingDemo !== null ? 'wait' : 'pointer', transition: 'all 0.2s ease' }}
-            onMouseEnter={e => { if (!loadingDemo) e.currentTarget.style.background = 'rgba(0,255,136,0.15)'; }}
-            onMouseLeave={e => { e.currentTarget.style.background = 'rgba(0,255,136,0.08)'; }}
-          >
+        {/* ── DEMO STRIP ── */}
+        <div className="dash-demo-strip">
+          <span style={{
+            fontFamily: "'JetBrains Mono', monospace",
+            fontSize: 9, color: 'rgba(255,255,255,0.18)',
+            letterSpacing: '0.2em', marginRight: 6,
+          }}>DEMO CONTROLS</span>
+
+          <button className="demo-btn demo-btn-safe" onClick={handleSafeDemo} disabled={loadingDemo !== null}>
             {loadingDemo === 'safe' ? '⟳ RUNNING...' : '▶ SAFE DEMO'}
           </button>
-          <button
-            onClick={handleAttackDemo}
-            disabled={loadingDemo !== null}
-            style={{ padding: '6px 14px', background: loadingDemo === 'attack' ? 'rgba(255,59,59,0.15)' : 'rgba(255,59,59,0.08)', color: '#FF3B3B', border: '1px solid rgba(255,59,59,0.3)', borderRadius: '4px', fontFamily: 'JetBrains Mono', fontSize: '10px', fontWeight: 700, letterSpacing: '0.1em', cursor: loadingDemo !== null ? 'wait' : 'pointer', transition: 'all 0.2s ease' }}
-            onMouseEnter={e => { if (!loadingDemo) e.currentTarget.style.background = 'rgba(255,59,59,0.15)'; }}
-            onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,59,59,0.08)'; }}
-          >
+          <button className="demo-btn demo-btn-attack" onClick={handleAttackDemo} disabled={loadingDemo !== null}>
             {loadingDemo === 'attack' ? '⟳ RUNNING...' : '⚠ ATTACK DEMO'}
           </button>
-          <div style={{ width: '1px', height: '20px', background: 'rgba(255,255,255,0.06)', margin: '0 4px' }} />
 
           {loadingDemo && (
-            <span style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#445060', animation: 'pulse-dot 1.5s ease-in-out infinite' }}>
-              AI agent running...
-            </span>
+            <span style={{
+              fontFamily: "'JetBrains Mono', monospace",
+              fontSize: 9, color: 'rgba(255,255,255,0.25)',
+              letterSpacing: '0.08em', marginLeft: 4,
+              animation: 'banner-pulse 1.2s ease-in-out infinite',
+            }}>AI agent running...</span>
           )}
         </div>
 
-        {/* ── ON-CHAIN APPROVAL BANNER ── */}
+        {/* ── ON-CHAIN BANNER ── */}
         {lastApproveTx && (
-          <div style={{ position: 'fixed', top: '104px', left: 0, right: 0, zIndex: 98, background: 'rgba(0, 255, 136, 0.08)', borderBottom: '1px solid rgba(0,255,136,0.25)', padding: '8px 20px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#00FF88', fontWeight: 700, letterSpacing: '0.1em' }}>⛓ ON-CHAIN APPROVED</span>
-            <a
-              href={lastApproveTx.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#00FF88', letterSpacing: '0.06em', textDecoration: 'underline', wordBreak: 'break-all' }}
-            >
-              {lastApproveTx.hash}
-            </a>
-            <button onClick={() => setLastApproveTx(null)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#445060', cursor: 'pointer', fontFamily: 'JetBrains Mono', fontSize: '10px' }}>✕</button>
+          <div style={{
+            position: 'sticky', top: 104, zIndex: 98,
+            background: 'rgba(0,255,136,0.06)',
+            borderBottom: '1px solid rgba(0,255,136,0.2)',
+            padding: '9px 40px',
+            display: 'flex', alignItems: 'center', gap: 12,
+            animation: 'banner-pulse 2s ease-in-out infinite',
+          }}>
+            <span style={{
+              fontFamily: "'JetBrains Mono', monospace",
+              fontSize: 10, fontWeight: 700,
+              color: '#00FF88', letterSpacing: '0.15em', flexShrink: 0,
+            }}>⛓ ON-CHAIN APPROVED</span>
+            <a href={lastApproveTx.url} target="_blank" rel="noopener noreferrer" style={{
+              fontFamily: "'JetBrains Mono', monospace",
+              fontSize: 10, color: 'rgba(0,255,136,0.65)',
+              letterSpacing: '0.04em', textDecoration: 'underline', wordBreak: 'break-all',
+            }}>{lastApproveTx.hash}</a>
+            <button onClick={() => setLastApproveTx(null)} style={{
+              marginLeft: 'auto', background: 'none', border: 'none',
+              color: 'rgba(255,255,255,0.2)', cursor: 'pointer',
+              fontFamily: "'JetBrains Mono', monospace", fontSize: 12,
+            }}>✕</button>
           </div>
         )}
 
-        {/* ── 3-COLUMN GRID ── */}
-        <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr 280px', gap: '12px', padding: '116px 12px 52px', flex: 1, minHeight: 0 }}>
+        {/* ── MAIN 3-COLUMN GRID ── */}
+        <div
+          className="fade-up d1"
+          style={{
+            position: 'relative', zIndex: 1,
+            display: 'grid',
+            gridTemplateColumns: '220px 1fr 280px',
+            gap: '12px',
+            padding: '20px 40px 52px',
+          }}
+        >
 
-          {/* LEFT — Risk + Layers */}
+          {/* ─── LEFT COLUMN ─── */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div className="glass-card" style={{ padding: '32px 24px', textAlign: 'center' }}>
-              <div className="label-text" style={{ marginBottom: '16px', fontSize: '10px' }}>RISK SCORE</div>
-              <RiskScoreGauge score={riskScore} />
+
+            {/* Risk Score */}
+            <div className="dash-card">
+              <div className="dash-card-header">
+                <span style={{
+                  fontFamily: "'JetBrains Mono', monospace",
+                  fontSize: 9, letterSpacing: '0.18em',
+                  color: 'rgba(255,255,255,0.35)',
+                }}>RISK SCORE</span>
+                <span style={{
+                  fontFamily: "'JetBrains Mono', monospace",
+                  fontSize: 8, fontWeight: 700, padding: '2px 7px',
+                  borderRadius: 4, letterSpacing: '0.1em',
+                  color: riskScore >= 7 ? '#EF4444' : riskScore >= 4 ? '#F59E0B' : '#00FF88',
+                  background: riskScore >= 7 ? 'rgba(239,68,68,0.08)' : riskScore >= 4 ? 'rgba(245,158,11,0.08)' : 'rgba(0,255,136,0.08)',
+                  border: `1px solid ${riskScore >= 7 ? 'rgba(239,68,68,0.2)' : riskScore >= 4 ? 'rgba(245,158,11,0.2)' : 'rgba(0,255,136,0.2)'}`,
+                }}>
+                  {riskScore >= 7 ? 'HIGH' : riskScore >= 4 ? 'MED' : 'LOW'}
+                </span>
+              </div>
+              <div style={{ padding: '28px 20px', textAlign: 'center' }}>
+                <RiskScoreGauge score={riskScore} />
+              </div>
             </div>
-            <div className="glass-card" style={{ padding: '16px 20px' }}>
-              <div className="label-text" style={{ marginBottom: '12px', fontSize: '10px' }}>MIDDLEWARE LAYERS</div>
-              {layers.map(l => (
-                <LayerStatusRow key={l.layer} layer={l.layer} shortName={l.shortName} name={l.name} status={l.status} lastRunMs={l.lastRunMs} />
-              ))}
+
+            {/* Middleware Layers */}
+            <div className="dash-card">
+              <div className="dash-card-header">
+                <span style={{
+                  fontFamily: "'JetBrains Mono', monospace",
+                  fontSize: 9, letterSpacing: '0.18em',
+                  color: 'rgba(255,255,255,0.35)',
+                }}>MIDDLEWARE LAYERS</span>
+              </div>
+              <div style={{ padding: '12px 18px' }}>
+                {layers.map(l => (
+                  <LayerStatusRow key={l.layer} layer={l.layer} shortName={l.shortName} name={l.name} status={l.status} lastRunMs={l.lastRunMs} />
+                ))}
+              </div>
+            </div>
+
+            {/* Session stats — matches AuditFailPage loss-metrics grid in style */}
+            <div className="dash-card">
+              <div className="dash-card-header">
+                <span style={{
+                  fontFamily: "'JetBrains Mono', monospace",
+                  fontSize: 9, letterSpacing: '0.18em',
+                  color: 'rgba(255,255,255,0.35)',
+                }}>SESSION</span>
+              </div>
+              <div style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+
+                {/* ETH Secured */}
+                <div style={{
+                  padding: '11px 14px', borderRadius: 8,
+                  background: 'rgba(0,255,136,0.05)',
+                  border: '1px solid rgba(0,255,136,0.14)',
+                }}>
+                  <div style={{
+                    fontFamily: "'JetBrains Mono', monospace",
+                    fontSize: 8, color: 'rgba(255,255,255,0.25)',
+                    letterSpacing: '0.14em', marginBottom: 6,
+                  }}>ETH SECURED</div>
+                  <div style={{
+                    fontFamily: "'Bebas Neue', sans-serif",
+                    fontSize: 26, color: '#00FF88', lineHeight: 1,
+                    letterSpacing: '0.02em',
+                  }}>
+                    {ethSecured.toFixed(4)}
+                    <span style={{
+                      fontFamily: "'JetBrains Mono', monospace",
+                      fontSize: 9, color: 'rgba(0,255,136,0.5)',
+                      marginLeft: 5, letterSpacing: '0.1em',
+                    }}>ETH</span>
+                  </div>
+                </div>
+
+                {/* Blocked */}
+                <div style={{
+                  padding: '11px 14px', borderRadius: 8,
+                  background: blocked > 0 ? 'rgba(239,68,68,0.05)' : 'rgba(255,255,255,0.02)',
+                  border: `1px solid ${blocked > 0 ? 'rgba(239,68,68,0.14)' : 'rgba(255,255,255,0.06)'}`,
+                }}>
+                  <div style={{
+                    fontFamily: "'JetBrains Mono', monospace",
+                    fontSize: 8, color: 'rgba(255,255,255,0.25)',
+                    letterSpacing: '0.14em', marginBottom: 6,
+                  }}>ATTACKS BLOCKED</div>
+                  <div style={{
+                    fontFamily: "'Bebas Neue', sans-serif",
+                    fontSize: 26, lineHeight: 1, letterSpacing: '0.02em',
+                    color: blocked > 0 ? '#EF4444' : 'rgba(255,255,255,0.18)',
+                  }}>{blocked}</div>
+                </div>
+
+                {/* Agents protected */}
+                <div style={{
+                  padding: '11px 14px', borderRadius: 8,
+                  background: 'rgba(255,255,255,0.02)',
+                  border: '1px solid rgba(255,255,255,0.05)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                }}>
+                  <div>
+                    <div style={{
+                      fontFamily: "'JetBrains Mono', monospace",
+                      fontSize: 8, color: 'rgba(255,255,255,0.25)',
+                      letterSpacing: '0.14em', marginBottom: 6,
+                    }}>AGENTS PROTECTED</div>
+                    <div style={{
+                      fontFamily: "'Bebas Neue', sans-serif",
+                      fontSize: 26, color: 'rgba(255,255,255,0.45)',
+                      lineHeight: 1, letterSpacing: '0.02em',
+                    }}>01</div>
+                  </div>
+                  <div style={{
+                    display: 'flex', alignItems: 'center', gap: 6,
+                    padding: '4px 10px', borderRadius: 20,
+                    background: 'rgba(0,255,136,0.06)',
+                    border: '1px solid rgba(0,255,136,0.18)',
+                  }}>
+                    <div style={{
+                      width: 5, height: 5, borderRadius: '50%', background: '#00FF88',
+                      animation: 'pulse-dot 1.5s ease-in-out infinite',
+                    }} />
+                    <span style={{
+                      fontFamily: "'JetBrains Mono', monospace",
+                      fontSize: 8, color: '#00FF88', letterSpacing: '0.1em',
+                    }}>LIVE</span>
+                  </div>
+                </div>
+
+              </div>
             </div>
           </div>
 
-          {/* CENTER — Transaction Feed */}
-          <div style={{ minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-            <TransactionFeed transactions={transactions} height={Math.max(300, window.innerHeight - 200)} />
+          {/* ─── CENTER: Transaction Feed ─── */}
+          <div style={{ minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+
+            {/* Section label — mirrors AuditFailPage "VULNERABILITY REPORT" badge */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{
+                fontFamily: "'JetBrains Mono', monospace",
+                fontSize: 9, letterSpacing: '0.2em',
+                color: 'rgba(255,255,255,0.35)',
+                padding: '4px 10px',
+                border: '1px solid rgba(255,255,255,0.08)',
+                borderRadius: 4,
+                background: 'rgba(255,255,255,0.02)',
+              }}>TRANSACTION FEED</div>
+              <div style={{
+                flex: 1, height: 1,
+                background: 'linear-gradient(90deg, rgba(255,255,255,0.06), transparent)',
+              }} />
+              <span style={{
+                fontFamily: "'JetBrains Mono', monospace",
+                fontSize: 9, color: 'rgba(255,255,255,0.18)',
+                letterSpacing: '0.1em',
+              }}>{transactions.length} TXS</span>
+            </div>
+
+            <TransactionFeed transactions={transactions} height={Math.max(300, window.innerHeight - 220)} />
           </div>
 
-          {/* RIGHT — Alert Jail */}
-          <div style={{ minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          {/* ─── RIGHT: Alert Jail ─── */}
+          <div style={{ minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+
+            {/* Section label — amber when pending alerts exist */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{
+                fontFamily: "'JetBrains Mono', monospace",
+                fontSize: 9, letterSpacing: '0.2em',
+                color: hasPendingAlerts ? '#F59E0B' : 'rgba(255,255,255,0.35)',
+                padding: '4px 10px',
+                border: `1px solid ${hasPendingAlerts ? 'rgba(245,158,11,0.25)' : 'rgba(255,255,255,0.08)'}`,
+                borderRadius: 4,
+                background: hasPendingAlerts ? 'rgba(245,158,11,0.06)' : 'rgba(255,255,255,0.02)',
+              }}>ALERT JAIL</div>
+              {hasPendingAlerts && (
+                <div style={{
+                  width: 6, height: 6, borderRadius: '50%', background: '#F59E0B',
+                  animation: 'pulse-dot 1s ease-in-out infinite',
+                }} />
+              )}
+              <div style={{
+                flex: 1, height: 1,
+                background: 'linear-gradient(90deg, rgba(255,255,255,0.06), transparent)',
+              }} />
+              <span style={{
+                fontFamily: "'JetBrains Mono', monospace",
+                fontSize: 9, color: 'rgba(255,255,255,0.18)',
+                letterSpacing: '0.1em',
+              }}>{alerts.length} ITEMS</span>
+            </div>
+
             <AlertJail alerts={alerts} onApprove={handleApprove} onReject={handleReject} blocked={blocked} />
           </div>
+
         </div>
 
         {/* ── STATUS BAR ── */}
-        <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, height: '40px', background: 'rgba(6, 8, 9, 0.85)', backdropFilter: 'blur(24px)', borderTop: '1px solid rgba(255, 255, 255, 0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 20px', zIndex: 100 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#00FF88', animation: 'pulse-dot 1.5s ease-in-out infinite' }} />
-            <span className="status-bar-text">PROTECTING 1 AGENT</span>
+        <div className="dash-status-bar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{
+              width: 6, height: 6, borderRadius: '50%', background: '#00FF88',
+              animation: 'pulse-dot 1.5s ease-in-out infinite',
+            }} />
+            <span style={{
+              fontFamily: "'JetBrains Mono', monospace",
+              fontSize: 10, letterSpacing: '0.1em', color: 'rgba(255,255,255,0.3)',
+            }}>PROTECTING</span>
+            <span style={{
+              fontFamily: "'JetBrains Mono', monospace",
+              fontSize: 10, letterSpacing: '0.1em', color: '#00FF88', fontWeight: 600,
+            }}>1 AGENT</span>
           </div>
-          <span className="status-bar-text">{ethSecured.toFixed(4)} ETH SECURED</span>
-          <span className="status-bar-text" style={{ color: blocked > 0 ? '#FF3B3B' : '#AABBCC' }}>{blocked} BLOCKED</span>
+
+          <span style={{
+            fontFamily: "'JetBrains Mono', monospace",
+            fontSize: 10, letterSpacing: '0.1em', color: 'rgba(255,255,255,0.3)',
+          }}>{ethSecured.toFixed(4)} ETH SECURED</span>
+
+          <span style={{
+            fontFamily: "'JetBrains Mono', monospace",
+            fontSize: 10, letterSpacing: '0.1em',
+            color: blocked > 0 ? '#EF4444' : 'rgba(255,255,255,0.25)',
+          }}>{blocked} BLOCKED</span>
         </div>
 
       </div>
