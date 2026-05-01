@@ -1,56 +1,152 @@
-import React, { useState, memo } from 'react';
+import React, { useState, useEffect, memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { PageTransition } from '../components/PageTransition';
 import type { Vulnerability } from '../types';
 
-const SEV_COLORS: Record<string, string> = {
-  critical: '#FF3B3B', high: '#FF6B35', medium: '#FFAA00', low: '#7FDBCA',
-};
-const SEV_BG: Record<string, string> = {
-  critical: 'rgba(255,59,59,0.08)', high: 'rgba(255,107,53,0.08)', medium: 'rgba(255,170,0,0.08)', low: 'rgba(127,219,202,0.08)',
+const SEV_META: Record<string, { color: string; bg: string; border: string }> = {
+  critical: { color: '#EF4444', bg: 'rgba(239,68,68,0.06)', border: 'rgba(239,68,68,0.18)' },
+  high: { color: '#F59E0B', bg: 'rgba(245,158,11,0.06)', border: 'rgba(245,158,11,0.18)' },
+  medium: { color: '#FBBF24', bg: 'rgba(251,191,36,0.05)', border: 'rgba(251,191,36,0.15)' },
+  low: { color: 'rgba(255,255,255,0.45)', bg: 'rgba(255,255,255,0.03)', border: 'rgba(255,255,255,0.08)' },
 };
 
-const VulnerabilityCard = memo(({ vuln }: { vuln: Vulnerability }) => {
+const VulnerabilityCard = memo(({ vuln, index }: { vuln: Vulnerability; index: number }) => {
   const [expanded, setExpanded] = useState(false);
-  const color = SEV_COLORS[vuln.severity];
+  const meta = SEV_META[vuln.severity] ?? SEV_META.low;
 
   return (
-    <div style={{ borderLeft: `3px solid ${color}`, background: SEV_BG[vuln.severity], borderRadius: '0 6px 6px 0', marginBottom: '12px', overflow: 'hidden', transition: 'all 0.2s ease' }}>
-      <div style={{ padding: '16px 20px', cursor: 'pointer' }} onClick={() => setExpanded(e => !e)}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
-          <span style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', fontWeight: 700, padding: '3px 8px', borderRadius: '3px', background: color + '22', color, letterSpacing: '0.08em', border: `1px solid ${color}44`, textTransform: 'uppercase' }}>
-            {vuln.severity}
-          </span>
-          <span style={{ fontFamily: 'JetBrains Mono', fontSize: '13px', fontWeight: 700, color: '#E8EDF2' }}>{vuln.name}</span>
-          {vuln.location && <span style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#445060', marginLeft: 'auto' }}>{vuln.location}</span>}
-          <span style={{ color: '#445060', fontSize: '16px', marginLeft: vuln.location ? '0' : 'auto', flexShrink: 0 }}>{expanded ? '−' : '+'}</span>
+    <div style={{
+      borderLeft: `3px solid ${meta.color}`,
+      background: expanded ? meta.bg : 'rgba(255,255,255,0.015)',
+      borderRadius: '0 10px 10px 0',
+      marginBottom: '10px',
+      overflow: 'hidden',
+      border: `1px solid ${expanded ? meta.border : 'rgba(255,255,255,0.06)'}`,
+      borderLeft: `3px solid ${meta.color}`,
+      transition: 'all 0.25s ease',
+    }}>
+      {/* Header row */}
+      <div
+        style={{ padding: '16px 20px', cursor: 'pointer', userSelect: 'none' }}
+        onClick={() => setExpanded(e => !e)}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+          {/* Index */}
+          <span style={{
+            fontFamily: "'Bebas Neue', sans-serif", fontSize: 18,
+            color: 'rgba(255,255,255,0.15)', lineHeight: 1, flexShrink: 0,
+          }}>{String(index + 1).padStart(2, '0')}</span>
+
+          {/* Severity badge */}
+          <span style={{
+            fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+            fontWeight: 700, padding: '3px 8px', borderRadius: 4,
+            background: meta.bg, color: meta.color,
+            border: `1px solid ${meta.border}`,
+            letterSpacing: '0.1em', textTransform: 'uppercase', flexShrink: 0,
+          }}>{vuln.severity}</span>
+
+          {/* Name */}
+          <span style={{
+            fontFamily: "'Space Grotesk', sans-serif", fontSize: 13,
+            fontWeight: 700, color: 'rgba(255,255,255,0.85)', flex: 1,
+          }}>{vuln.name}</span>
+
+          {/* Location */}
+          {vuln.location && (
+            <span style={{
+              fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+              color: 'rgba(255,255,255,0.25)', letterSpacing: '0.04em',
+            }}>{vuln.location}</span>
+          )}
+
+          {/* Expand toggle */}
+          <div style={{
+            width: 22, height: 22, borderRadius: '50%', flexShrink: 0,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            background: expanded ? meta.bg : 'rgba(255,255,255,0.04)',
+            border: `1px solid ${expanded ? meta.border : 'rgba(255,255,255,0.06)'}`,
+            color: expanded ? meta.color : 'rgba(255,255,255,0.3)',
+            fontSize: 14, fontWeight: 700,
+            transition: 'all 0.2s ease',
+          }}>
+            {expanded ? '−' : '+'}
+          </div>
         </div>
-        <p style={{ fontFamily: 'DM Sans, sans-serif', fontSize: '13px', color: '#7FDBCA', margin: 0, lineHeight: 1.5 }}>{vuln.description}</p>
+
+        <p style={{
+          fontFamily: "'Space Grotesk', sans-serif", fontSize: 13,
+          color: 'rgba(255,255,255,0.45)', margin: 0, lineHeight: 1.6,
+          paddingLeft: 36,
+        }}>{vuln.description}</p>
       </div>
 
+      {/* Expanded body */}
       {expanded && (
-        <div style={{ borderTop: `1px solid ${color}22`, background: 'rgba(0,0,0,0.2)', padding: '16px 20px' }}>
-          <div style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#FFAA00', letterSpacing: '0.1em', marginBottom: '12px', textTransform: 'uppercase' }}>⚠ EXPLOIT STORY</div>
-          <p style={{ fontFamily: 'DM Sans, sans-serif', fontSize: '13px', color: '#E8EDF2', lineHeight: 1.7, marginBottom: '16px' }}>{vuln.exploitStory}</p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '16px' }}>
+        <div style={{
+          borderTop: `1px solid ${meta.border}`,
+          background: 'rgba(0,0,0,0.25)',
+          padding: '20px',
+        }}>
+          {/* Exploit story */}
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10,
+          }}>
+            <span style={{
+              fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+              color: '#F59E0B', letterSpacing: '0.15em',
+              padding: '3px 8px', borderRadius: 4,
+              background: 'rgba(245,158,11,0.08)',
+              border: '1px solid rgba(245,158,11,0.2)',
+            }}>⚠ EXPLOIT STORY</span>
+          </div>
+          <p style={{
+            fontFamily: "'Space Grotesk', sans-serif", fontSize: 13,
+            color: 'rgba(255,255,255,0.72)', lineHeight: 1.75,
+            marginBottom: 20, margin: '0 0 20px',
+          }}>{vuln.exploitStory}</p>
+
+          {/* Attack steps */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 20 }}>
             {vuln.attackSteps.map((step, i) => (
-              <div key={i} style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
-                <span style={{ fontFamily: 'JetBrains Mono', fontSize: '11px', color: color, fontWeight: 700, flexShrink: 0 }}>0{i + 1}</span>
-                <span style={{ fontFamily: 'JetBrains Mono', fontSize: '11px', color: '#7FDBCA' }}>{step}</span>
+              <div key={i} style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                <span style={{
+                  fontFamily: "'JetBrains Mono', monospace", fontSize: 10,
+                  color: meta.color, fontWeight: 700, flexShrink: 0, marginTop: 1,
+                }}>{String(i + 1).padStart(2, '0')}</span>
+                <span style={{
+                  fontFamily: "'JetBrains Mono', monospace", fontSize: 11,
+                  color: 'rgba(255,255,255,0.5)', lineHeight: 1.6,
+                }}>{step}</span>
               </div>
             ))}
           </div>
-          <div style={{ display: 'flex', gap: '24px' }}>
-            <div><div style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#445060', letterSpacing: '0.1em', marginBottom: '4px' }}>EST. LOSS (ETH)</div>
-              <div style={{ fontFamily: 'JetBrains Mono', fontSize: '16px', color: '#FF3B3B', fontWeight: 700 }}>{vuln.estimatedLossETH} ETH</div>
-            </div>
-            <div><div style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#445060', letterSpacing: '0.1em', marginBottom: '4px' }}>EST. LOSS (USD)</div>
-              <div style={{ fontFamily: 'JetBrains Mono', fontSize: '16px', color: '#FF3B3B', fontWeight: 700 }}>${vuln.estimatedLossUSD.toLocaleString()}</div>
-            </div>
-            <div><div style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#445060', letterSpacing: '0.1em', marginBottom: '4px' }}>FUNCTION</div>
-              <div style={{ fontFamily: 'JetBrains Mono', fontSize: '13px', color: '#7FDBCA' }}>{vuln.affectedFunction}</div>
-            </div>
+
+          {/* Loss metrics */}
+          <div style={{
+            display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10,
+          }}>
+            {[
+              { label: 'EST. LOSS (ETH)', value: `${vuln.estimatedLossETH} ETH`, alert: true },
+              { label: 'EST. LOSS (USD)', value: `$${vuln.estimatedLossUSD.toLocaleString()}`, alert: true },
+              { label: 'FUNCTION', value: vuln.affectedFunction, alert: false },
+            ].map(({ label, value, alert }) => (
+              <div key={label} style={{
+                padding: '10px 14px', borderRadius: 7,
+                background: alert ? 'rgba(239,68,68,0.06)' : 'rgba(255,255,255,0.02)',
+                border: `1px solid ${alert ? 'rgba(239,68,68,0.15)' : 'rgba(255,255,255,0.06)'}`,
+              }}>
+                <div style={{
+                  fontFamily: "'JetBrains Mono', monospace", fontSize: 8,
+                  color: 'rgba(255,255,255,0.25)', letterSpacing: '0.12em', marginBottom: 5,
+                }}>{label}</div>
+                <div style={{
+                  fontFamily: "'JetBrains Mono', monospace", fontSize: 13,
+                  color: alert ? '#EF4444' : 'rgba(255,255,255,0.65)', fontWeight: 700,
+                }}>{value}</div>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -61,81 +157,426 @@ const VulnerabilityCard = memo(({ vuln }: { vuln: Vulnerability }) => {
 export const AuditFailPage: React.FC = () => {
   const navigate = useNavigate();
   const { auditReport } = useApp();
+  const [mounted, setMounted] = useState(false);
   const vulns = auditReport?.vulnerabilities ?? [];
 
+  useEffect(() => {
+    const t = setTimeout(() => setMounted(true), 60);
+    return () => clearTimeout(t);
+  }, []);
+
   const counts = { critical: 0, high: 0, medium: 0, low: 0 };
-  vulns.forEach(v => { counts[v.severity]++; });
+  vulns.forEach(v => { if (v.severity in counts) counts[v.severity as keyof typeof counts]++; });
+
+  const hasCritical = counts.critical > 0;
 
   return (
     <PageTransition>
-      <div style={{ minHeight: '100vh', background: '#060809', paddingBottom: '60px' }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=Bebas+Neue&display=swap');
+ 
+        .fail-root {
+          min-height: 100vh;
+          background: #080A0E;
+          color: #E2E8F0;
+          position: relative;
+        }
+ 
+        .fail-root::before {
+          content: '';
+          position: fixed; inset: 0;
+          background-image:
+            linear-gradient(rgba(239,68,68,0.02) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(239,68,68,0.02) 1px, transparent 1px);
+          background-size: 60px 60px;
+          pointer-events: none; z-index: 0;
+        }
+ 
+        @keyframes banner-pulse {
+          0%, 100% { opacity: 1; }
+          50%       { opacity: 0.75; }
+        }
+ 
+        @keyframes denied-stamp {
+          0%   { opacity: 0; transform: translate(-50%,-50%) rotate(-20deg) scale(1.3); }
+          60%  { opacity: 0.7; transform: translate(-50%,-50%) rotate(-15deg) scale(0.95); }
+          100% { opacity: 0.55; transform: translate(-50%,-50%) rotate(-15deg) scale(1); }
+        }
+ 
+        @keyframes fade-up {
+          from { opacity:0; transform: translateY(12px); }
+          to   { opacity:1; transform: translateY(0); }
+        }
+ 
+        .fade-up { animation: fade-up 0.5s ease forwards; }
+        .d1 { animation-delay: 0.05s; opacity: 0; }
+        .d2 { animation-delay: 0.15s; opacity: 0; }
+        .d3 { animation-delay: 0.28s; opacity: 0; }
+        .d4 { animation-delay: 0.42s; opacity: 0; }
+ 
+        .rescan-btn {
+          width: 100%;
+          padding: 16px 24px;
+          background: linear-gradient(135deg, #F59E0B 0%, #EF4444 100%);
+          color: #000; border: none; border-radius: 10px;
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 12px; font-weight: 800; letter-spacing: 0.12em;
+          cursor: pointer; transition: all 0.3s ease;
+          box-shadow: 0 0 28px rgba(245,158,11,0.2), 0 4px 16px rgba(0,0,0,0.4);
+          position: relative; overflow: hidden;
+        }
+        .rescan-btn::before {
+          content: ''; position: absolute; inset: 0;
+          background: linear-gradient(135deg, #FBBF24, #F87171);
+          opacity: 0; transition: opacity 0.3s;
+        }
+        .rescan-btn:hover::before { opacity: 1; }
+        .rescan-btn:hover { transform: translateY(-2px); box-shadow: 0 0 44px rgba(245,158,11,0.35), 0 8px 24px rgba(0,0,0,0.5); }
+        .rescan-btn span { position: relative; z-index: 1; }
+ 
+        .back-btn {
+          background: none;
+          border: 1px solid rgba(255,255,255,0.07); border-radius: 6px;
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 11px; color: rgba(255,255,255,0.3);
+          cursor: pointer; padding: 10px 16px;
+          letter-spacing: 0.08em; transition: all 0.2s;
+        }
+        .back-btn:hover { color: rgba(255,255,255,0.7); border-color: rgba(255,255,255,0.15); background: rgba(255,255,255,0.03); }
+ 
+        .summary-card {
+          background: rgba(255,255,255,0.015);
+          border: 1px solid rgba(255,255,255,0.06);
+          border-radius: 12px;
+          overflow: hidden;
+        }
+ 
+        .summary-card-header {
+          padding: 14px 20px;
+          border-bottom: 1px solid rgba(255,255,255,0.05);
+          background: rgba(239,68,68,0.03);
+          display: flex; align-items: center; justify-content: space-between;
+        }
+      `}</style>
 
-        {/* Red banner */}
-        <div className="animate-banner-pulse" style={{ background: '#6B0000', borderBottom: '1px solid #8B0000', padding: '14px 28px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <span style={{ fontSize: '18px' }}>⚠</span>
-          <span style={{ fontFamily: 'JetBrains Mono', fontSize: '12px', fontWeight: 700, color: '#fff', letterSpacing: '0.15em', textTransform: 'uppercase' }}>
-            CRITICAL VULNERABILITIES DETECTED — CERTIFICATE DENIED
-          </span>
-        </div>
+      <div className="fail-root">
 
-        <div style={{ maxWidth: '1100px', margin: '0 auto', padding: '32px 24px', display: 'grid', gridTemplateColumns: '60fr 40fr', gap: '32px', alignItems: 'start' }}>
+        {/* Ambient orbs */}
+        <div style={{
+          position: 'fixed', top: '15%', left: '30%',
+          width: 500, height: 500, borderRadius: '50%',
+          background: 'radial-gradient(circle, rgba(239,68,68,0.05) 0%, transparent 70%)',
+          filter: 'blur(80px)', pointerEvents: 'none', zIndex: 0,
+        }} />
+        <div style={{
+          position: 'fixed', bottom: '10%', right: '10%',
+          width: 400, height: 400, borderRadius: '50%',
+          background: 'radial-gradient(circle, rgba(245,158,11,0.04) 0%, transparent 70%)',
+          filter: 'blur(80px)', pointerEvents: 'none', zIndex: 0,
+        }} />
 
-          {/* LEFT — Vuln cards */}
-          <div>
-            <div style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#445060', letterSpacing: '0.15em', textTransform: 'uppercase', marginBottom: '20px' }}>
-              {vulns.length} VULNERABILITIES FOUND
-            </div>
-            {vulns.map(v => <VulnerabilityCard key={v.id} vuln={v} />)}
+        {/* ── Navbar ───────────────────────────── */}
+        <nav style={{
+          position: 'sticky', top: 0, zIndex: 100,
+          height: 60, display: 'flex', alignItems: 'center',
+          padding: '0 40px', justifyContent: 'space-between',
+          background: 'rgba(8,10,14,0.88)',
+          borderBottom: '1px solid rgba(255,255,255,0.05)',
+          backdropFilter: 'blur(12px)',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2L4 5.5V12c0 4.5 3.2 8.5 8 9.8C16.8 20.5 20 16.5 20 12V5.5L12 2z"
+                stroke="url(#failNavShield)" strokeWidth="1.5" fill="none" />
+              <path d="M9 12l2 2 4-4" stroke="url(#failNavShield)" strokeWidth="1.5" strokeLinecap="round" />
+              <defs>
+                <linearGradient id="failNavShield" x1="4" y1="2" x2="20" y2="22" gradientUnits="userSpaceOnUse">
+                  <stop stopColor="#F59E0B" /><stop offset="1" stopColor="#EF4444" />
+                </linearGradient>
+              </defs>
+            </svg>
+            <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 15, fontWeight: 700, letterSpacing: '0.06em', color: '#E2E8F0' }}>AgentGuard</span>
           </div>
 
-          {/* RIGHT — Sticky summary */}
-          <div style={{ position: 'sticky', top: '24px' }}>
-            <div style={{ background: '#0D1410', border: '1px solid #1A2520', borderRadius: '8px', padding: '24px' }}>
-              <div style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#445060', letterSpacing: '0.15em', textTransform: 'uppercase', marginBottom: '20px' }}>AUDIT SUMMARY</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {['UPLOAD', 'AUDIT', 'REVIEW', 'DEPLOY'].map((s, i) => (
+              <React.Fragment key={s}>
+                <span style={{
+                  fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+                  letterSpacing: '0.12em',
+                  color: i === 1 ? '#EF4444' : i < 1 ? 'rgba(245,158,11,0.4)' : 'rgba(255,255,255,0.2)',
+                  fontWeight: i === 1 ? 700 : 400,
+                }}>{s}</span>
+                {i < 3 && <span style={{ color: 'rgba(255,255,255,0.1)', fontSize: 10 }}>›</span>}
+              </React.Fragment>
+            ))}
+          </div>
 
-              {/* Severity breakdown */}
-              <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginBottom: '24px' }}>
-                {Object.entries(counts).map(([sev, cnt]) => (
-                  <div key={sev} style={{ textAlign: 'center' }}>
-                    <div style={{ fontFamily: 'JetBrains Mono', fontSize: '24px', fontWeight: 700, color: SEV_COLORS[sev] }}>{cnt}</div>
-                    <div style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#445060', letterSpacing: '0.08em', textTransform: 'uppercase' }}>{sev}</div>
+          <div style={{
+            display: 'inline-flex', alignItems: 'center', gap: 8,
+            padding: '5px 12px',
+            border: '1px solid rgba(239,68,68,0.3)',
+            borderRadius: 4, background: 'rgba(239,68,68,0.06)',
+            fontFamily: "'JetBrains Mono', monospace", fontSize: 10,
+            color: '#EF4444', letterSpacing: '0.15em',
+          }}>
+            <div style={{
+              width: 6, height: 6, borderRadius: '50%', background: '#EF4444',
+              boxShadow: '0 0 6px rgba(239,68,68,0.8)',
+              animation: 'banner-pulse 1.5s ease-in-out infinite',
+            }} />
+            CERT DENIED
+          </div>
+        </nav>
+
+        {/* ── Critical banner ───────────────────── */}
+        <div style={{
+          background: 'linear-gradient(90deg, rgba(239,68,68,0.12), rgba(239,68,68,0.06), transparent)',
+          borderBottom: '1px solid rgba(239,68,68,0.2)',
+          padding: '12px 40px',
+          display: 'flex', alignItems: 'center', gap: 14,
+          position: 'relative', zIndex: 1,
+          animation: 'banner-pulse 2s ease-in-out infinite',
+        }}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L2 19h20L12 2z" stroke="#EF4444" strokeWidth="1.5" strokeLinejoin="round" />
+            <path d="M12 9v5M12 16.5v.5" stroke="#EF4444" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+          <span style={{
+            fontFamily: "'JetBrains Mono', monospace", fontSize: 11,
+            fontWeight: 700, color: '#EF4444', letterSpacing: '0.15em',
+          }}>
+            CRITICAL VULNERABILITIES DETECTED — PHANTOMAUDIT CERTIFICATE DENIED
+          </span>
+          <span style={{
+            marginLeft: 'auto',
+            fontFamily: "'JetBrains Mono', monospace", fontSize: 10,
+            color: 'rgba(239,68,68,0.5)', letterSpacing: '0.1em',
+          }}>{vulns.length} ISSUES FOUND</span>
+        </div>
+
+        {/* ── Page body ─────────────────────────── */}
+        <div style={{
+          position: 'relative', zIndex: 1,
+          maxWidth: 1160, margin: '0 auto',
+          padding: '40px 40px 80px',
+          display: 'grid', gridTemplateColumns: '1fr 380px',
+          gap: 28, alignItems: 'start',
+        }}>
+
+          {/* LEFT — Vulnerability list */}
+          <div>
+            {/* Header */}
+            <div className={`fade-up d1 ${mounted ? '' : ''}`} style={{
+              display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6,
+            }}>
+              <div style={{
+                display: 'inline-block',
+                fontFamily: "'JetBrains Mono', monospace", fontSize: 10,
+                letterSpacing: '0.2em', color: '#EF4444',
+                padding: '5px 12px', marginBottom: 14,
+                border: '1px solid rgba(239,68,68,0.2)',
+                borderRadius: 4, background: 'rgba(239,68,68,0.06)',
+              }}>VULNERABILITY REPORT</div>
+            </div>
+
+            <h2 className={`fade-up d2`} style={{
+              fontFamily: "'Bebas Neue', sans-serif",
+              fontSize: 'clamp(32px, 3.5vw, 50px)',
+              lineHeight: 0.95, letterSpacing: '0.02em',
+              margin: '0 0 10px',
+              background: 'linear-gradient(135deg, #F1F5F9 0%, rgba(241,245,249,0.5) 100%)',
+              backgroundClip: 'text', WebkitBackgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+            }}>
+              {vulns.length} VULNERABILIT{vulns.length === 1 ? 'Y' : 'IES'} FOUND
+            </h2>
+            <p className={`fade-up d3`} style={{
+              fontFamily: "'Space Grotesk', sans-serif", fontSize: 14,
+              color: 'rgba(255,255,255,0.35)', margin: '0 0 28px',
+              lineHeight: 1.6, letterSpacing: '0.02em',
+            }}>
+              Your contract failed security analysis. Expand each finding to see the exploit story and estimated financial impact.
+            </p>
+            <div style={{ height: 2, width: 60, background: 'linear-gradient(90deg, #EF4444, #F59E0B)', borderRadius: 1, marginBottom: 28 }} />
+
+            {/* Cards */}
+            <div className={`fade-up d4`}>
+              {vulns.map((v, i) => (
+                <VulnerabilityCard key={v.id} vuln={v} index={i} />
+              ))}
+              {vulns.length === 0 && (
+                <div style={{
+                  padding: '40px 24px', textAlign: 'center',
+                  border: '1px solid rgba(255,255,255,0.06)', borderRadius: 10,
+                  fontFamily: "'JetBrains Mono', monospace", fontSize: 12,
+                  color: 'rgba(255,255,255,0.25)', letterSpacing: '0.1em',
+                }}>NO VULNERABILITY DATA AVAILABLE</div>
+              )}
+            </div>
+          </div>
+
+          {/* RIGHT — Sticky summary panel */}
+          <div style={{ position: 'sticky', top: 80 }}>
+
+            <div className="summary-card">
+              <div className="summary-card-header">
+                <span style={{
+                  fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+                  letterSpacing: '0.18em', color: 'rgba(255,255,255,0.4)',
+                }}>AUDIT SUMMARY</span>
+                <span style={{
+                  fontFamily: "'JetBrains Mono', monospace", fontSize: 8,
+                  color: '#EF4444', background: 'rgba(239,68,68,0.1)',
+                  border: '1px solid rgba(239,68,68,0.2)',
+                  borderRadius: 3, padding: '2px 7px',
+                }}>FAILED</span>
+              </div>
+
+              <div style={{ padding: '20px' }}>
+
+                {/* Severity breakdown */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 8, marginBottom: 20 }}>
+                  {(Object.entries(counts) as [string, number][]).map(([sev, cnt]) => {
+                    const m = SEV_META[sev] ?? SEV_META.low;
+                    return (
+                      <div key={sev} style={{
+                        display: 'flex', flexDirection: 'column', alignItems: 'center',
+                        padding: '12px 6px', borderRadius: 8,
+                        background: cnt > 0 ? m.bg : 'rgba(255,255,255,0.02)',
+                        border: `1px solid ${cnt > 0 ? m.border : 'rgba(255,255,255,0.05)'}`,
+                        gap: 4,
+                      }}>
+                        <span style={{
+                          fontFamily: "'Bebas Neue', sans-serif", fontSize: 26,
+                          color: cnt > 0 ? m.color : 'rgba(255,255,255,0.15)', lineHeight: 1,
+                        }}>{cnt}</span>
+                        <span style={{
+                          fontFamily: "'JetBrains Mono', monospace", fontSize: 7,
+                          color: 'rgba(255,255,255,0.25)', letterSpacing: '0.1em',
+                          textTransform: 'uppercase',
+                        }}>{sev}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Divider */}
+                <div style={{ height: 1, background: 'linear-gradient(90deg, transparent, rgba(239,68,68,0.12), transparent)', margin: '0 0 20px' }} />
+
+                {/* Certificate status */}
+                <div style={{
+                  fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+                  color: 'rgba(255,255,255,0.25)', letterSpacing: '0.15em',
+                  textTransform: 'uppercase', marginBottom: 10,
+                }}>CERTIFICATE STATUS</div>
+
+                {/* Locked cert card */}
+                <div style={{
+                  position: 'relative', overflow: 'hidden',
+                  padding: '20px 20px 18px',
+                  borderRadius: 10, marginBottom: 20,
+                  background: 'rgba(239,68,68,0.03)',
+                  border: '1px solid rgba(239,68,68,0.15)',
+                  opacity: 0.75,
+                }}>
+                  {/* Top bar */}
+                  <div style={{
+                    position: 'absolute', top: 0, left: 0, right: 0, height: 2,
+                    background: 'linear-gradient(90deg, #EF4444, rgba(239,68,68,0.2))',
+                  }} />
+
+                  <div style={{
+                    fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+                    color: 'rgba(255,255,255,0.2)', letterSpacing: '0.12em', marginBottom: 10,
+                  }}>PHANTOMAUDIT CERTIFICATE</div>
+
+                  <div style={{
+                    fontFamily: "'Bebas Neue', sans-serif", fontSize: 20,
+                    color: 'rgba(255,255,255,0.12)', marginBottom: 6, letterSpacing: '0.04em',
+                  }}>⬡ WITHHELD</div>
+
+                  <div style={{
+                    fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+                    color: 'rgba(255,255,255,0.15)', lineHeight: 1.5,
+                  }}>Resolve all critical and high severity{'\n'}issues to unlock certification.</div>
+
+                  {/* DENIED stamp */}
+                  <div style={{
+                    position: 'absolute', top: '50%', left: '50%',
+                    transform: 'translate(-50%, -50%) rotate(-16deg)',
+                    fontFamily: "'Bebas Neue', sans-serif", fontSize: 32,
+                    color: '#EF4444', opacity: 0,
+                    letterSpacing: '0.08em',
+                    border: '3px solid #EF4444', padding: '4px 14px',
+                    borderRadius: 4, whiteSpace: 'nowrap', pointerEvents: 'none',
+                    lineHeight: 1,
+                    animation: 'denied-stamp 0.5s cubic-bezier(0.22,1,0.36,1) 0.3s forwards',
+                  }}>DENIED</div>
+                </div>
+
+                {/* Why locked */}
+                {hasCritical && (
+                  <div style={{
+                    padding: '10px 14px', borderRadius: 8, marginBottom: 16,
+                    background: 'rgba(239,68,68,0.05)',
+                    border: '1px solid rgba(239,68,68,0.15)',
+                    display: 'flex', gap: 10, alignItems: 'flex-start',
+                  }}>
+                    <span style={{ fontSize: 13, flexShrink: 0 }}>🔒</span>
+                    <span style={{
+                      fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+                      color: 'rgba(255,255,255,0.35)', lineHeight: 1.7, letterSpacing: '0.02em',
+                    }}>
+                      {counts.critical} critical issue{counts.critical > 1 ? 's' : ''} must be resolved before AgentGuard can issue a certificate.
+                    </span>
                   </div>
-                ))}
-              </div>
+                )}
 
-              <div style={{ height: '1px', background: '#1A2520', marginBottom: '20px' }}/>
+                {/* CTA */}
+                <button className="rescan-btn" onClick={() => navigate('/')}>
+                  <span>⚡ FIX ISSUES AND RE-SCAN →</span>
+                </button>
 
-              {/* Certificate DENIED */}
-              <div style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#445060', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: '8px' }}>CERTIFICATE STATUS</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '20px' }}>
-                <span style={{ fontSize: '16px' }}>✕</span>
-                <span style={{ fontFamily: 'JetBrains Mono', fontSize: '18px', fontWeight: 700, color: '#FF3B3B' }}>DENIED</span>
-              </div>
-
-              {/* Locked cert card */}
-              <div style={{ position: 'relative', background: '#060809', border: '1px solid #1A2520', borderRadius: '6px', padding: '20px', opacity: 0.5, overflow: 'hidden', marginBottom: '24px' }}>
-                <div style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#445060', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '8px' }}>PHANTOMAUDIT CERTIFICATE</div>
-                <div style={{ fontFamily: 'JetBrains Mono', fontSize: '22px', color: '#1A2520', marginBottom: '8px' }}>⬡ WITHHELD</div>
-                <div style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#1A2520' }}>Fix all critical issues to unlock</div>
-                {/* DENIED stamp */}
-                <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%) rotate(-25deg)', fontFamily: 'JetBrains Mono', fontSize: '28px', fontWeight: 900, color: '#FF3B3B', opacity: 0.6, letterSpacing: '0.1em', border: '3px solid #FF3B3B', padding: '4px 12px', borderRadius: '4px', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
-                  DENIED
+                <div style={{ textAlign: 'center', marginTop: 12 }}>
+                  <button className="back-btn" onClick={() => navigate('/')}>
+                    ← Back to Upload
+                  </button>
                 </div>
               </div>
-
-              {/* CTA */}
-              <button style={{ width: '100%', padding: '14px', background: 'rgba(255,170,0,0.1)', border: '1px solid #FFAA00', color: '#FFAA00', borderRadius: '4px', fontFamily: 'JetBrains Mono', fontSize: '11px', fontWeight: 700, letterSpacing: '0.15em', textTransform: 'uppercase', cursor: 'pointer', transition: 'opacity 0.2s ease' }}
-                onMouseEnter={e => { e.currentTarget.style.opacity = '0.8'; }} onMouseLeave={e => { e.currentTarget.style.opacity = '1'; }}
-                onClick={() => navigate('/')}>
-                FIX ISSUES AND RE-SCAN
-              </button>
             </div>
 
-            <div style={{ textAlign: 'center', marginTop: '16px' }}>
-              <button onClick={() => navigate('/')} style={{ background: 'none', border: 'none', fontFamily: 'JetBrains Mono', fontSize: '11px', color: '#445060', cursor: 'pointer', textDecoration: 'underline' }}>
-                ← Back to Upload
-              </button>
+            {/* Tips card */}
+            <div style={{
+              marginTop: 14, padding: '16px 18px',
+              border: '1px solid rgba(245,158,11,0.12)',
+              borderRadius: 10, background: 'rgba(245,158,11,0.025)',
+            }}>
+              <div style={{
+                fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+                color: 'rgba(255,255,255,0.25)', letterSpacing: '0.15em',
+                marginBottom: 12,
+              }}>COMMON FIXES</div>
+              {[
+                'Use ReentrancyGuard on payable functions',
+                'Validate msg.sender for privileged calls',
+                'Avoid tx.origin for authentication',
+                'Use SafeMath or Solidity ≥0.8 overflow checks',
+              ].map((tip, i) => (
+                <div key={i} style={{ display: 'flex', gap: 10, marginBottom: 8, alignItems: 'flex-start' }}>
+                  <span style={{
+                    fontFamily: "'JetBrains Mono', monospace", fontSize: 8,
+                    color: '#F59E0B', marginTop: 1, flexShrink: 0,
+                  }}>→</span>
+                  <span style={{
+                    fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+                    color: 'rgba(255,255,255,0.35)', lineHeight: 1.6,
+                    letterSpacing: '0.02em',
+                  }}>{tip}</span>
+                </div>
+              ))}
             </div>
+
           </div>
         </div>
       </div>

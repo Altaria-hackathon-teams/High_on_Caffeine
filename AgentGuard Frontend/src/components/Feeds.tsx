@@ -16,10 +16,10 @@ function fmtETH(v: number) {
 // ─── TransactionRow ─────────────────────────────────────────────────────────
 
 export const TransactionRow = memo(({ tx, style }: { tx: Transaction; style: React.CSSProperties }) => {
-  const isPending  = tx.status === 'pending' as string;
-  const isFlagged  = tx.status === 'flagged' || tx.status === 'blocked';
+  const isPending = tx.status === 'pending' as string;
+  const isFlagged = tx.status === 'flagged' || tx.status === 'blocked';
   const borderColor = isPending ? '#FFAA00' : isFlagged ? '#FF3B3B' : 'transparent';
-  const bg          = isPending ? 'rgba(255,170,0,0.04)' : isFlagged ? 'rgba(255,59,59,0.04)' : 'transparent';
+  const bg = isPending ? 'rgba(255,170,0,0.04)' : isFlagged ? 'rgba(255,59,59,0.04)' : 'transparent';
 
   return (
     <div style={{
@@ -45,8 +45,10 @@ export const TransactionRow = memo(({ tx, style }: { tx: Transaction; style: Rea
       <span style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: '#445060', width: '80px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flexShrink: 0 }}>
         {tx.protocol}
       </span>
-      <span style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', fontWeight: 700, flexShrink: 0,
-        color: isPending ? '#FFAA00' : isFlagged ? '#FF3B3B' : '#00FF88' }}>
+      <span style={{
+        fontFamily: 'JetBrains Mono', fontSize: '10px', fontWeight: 700, flexShrink: 0,
+        color: isPending ? '#FFAA00' : isFlagged ? '#FF3B3B' : '#00FF88'
+      }}>
         {isPending ? '⏳ WAIT' : isFlagged ? '⚠ FLAG' : '✓ PASS'}
       </span>
     </div>
@@ -79,8 +81,10 @@ export const TransactionFeed = memo(({ transactions }: FeedProps) => {
       </div>
       <div style={{ display: 'flex', gap: '8px', padding: '6px 12px', borderBottom: '1px solid #0F1810', flexShrink: 0 }}>
         {['TIME', 'TYPE', 'CONTRACT', 'VALUE', 'PROTOCOL', 'STATUS'].map(h => (
-          <span key={h} style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#334050', letterSpacing: '0.08em',
-            flex: h === 'CONTRACT' ? 1 : h === 'TIME' ? '0 0 64px' : h === 'TYPE' ? '0 0 56px' : h === 'VALUE' ? '0 0 88px' : h === 'PROTOCOL' ? '0 0 80px' : '0 0 56px' }}>{h}</span>
+          <span key={h} style={{
+            fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#334050', letterSpacing: '0.08em',
+            flex: h === 'CONTRACT' ? 1 : h === 'TIME' ? '0 0 64px' : h === 'TYPE' ? '0 0 56px' : h === 'VALUE' ? '0 0 88px' : h === 'PROTOCOL' ? '0 0 80px' : '0 0 56px'
+          }}>{h}</span>
         ))}
       </div>
       <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
@@ -98,13 +102,13 @@ export const TransactionFeed = memo(({ transactions }: FeedProps) => {
       </div>
       <div style={{ padding: '8px 12px', borderTop: '1px solid #0F1810', flexShrink: 0 }}>
         <svg width="100%" height={sparkH} viewBox={`0 0 ${sparkW} ${sparkH}`} preserveAspectRatio="none">
-          {pts.length > 1 && <path d={sparkPath} fill="none" stroke="#1A2520" strokeWidth="1.5"/>}
+          {pts.length > 1 && <path d={sparkPath} fill="none" stroke="#1A2520" strokeWidth="1.5" />}
           {pts.map((tx) => {
             const x = (pts.length > 1 ? pts.findIndex(p => p === tx) / (pts.length - 1) : 0) * sparkW;
             const isPending = tx.status === 'pending' as string;
             const y = tx.status === 'pass' ? sparkH * 0.2 : isPending ? sparkH * 0.5 : sparkH * 0.8;
             const fill = tx.status === 'pass' ? '#00FF88' : isPending ? '#FFAA00' : '#FF3B3B';
-            return <circle key={tx.id} cx={x} cy={y} r="2.5" fill={fill}/>;
+            return <circle key={tx.id} cx={x} cy={y} r="2.5" fill={fill} />;
           })}
         </svg>
       </div>
@@ -119,12 +123,12 @@ export const AlertCard = memo(({ alert, onApprove, onReject }: {
   alert: Alert; onApprove: (id: string) => void; onReject: (id: string) => void;
 }) => {
   const timerRef = useRef<HTMLSpanElement>(null);
-  const rafRef   = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
   const [exiting, setExiting] = useState(false);
 
-  const isSafe    = alert.alertType === 'safe';
+  const isSafe = alert.alertType === 'safe';
   const accentColor = isSafe ? '#00FF88' : '#FF3B3B';
-  const bgColor     = isSafe ? 'rgba(0,255,136,0.04)' : 'rgba(255,59,59,0.05)';
+  const bgColor = isSafe ? 'rgba(0,255,136,0.04)' : 'rgba(255,59,59,0.05)';
 
   useEffect(() => {
     const tick: FrameRequestCallback = () => {
@@ -241,7 +245,7 @@ export const AlertJail = memo(({ alerts, onApprove, onReject, blocked }: {
   alerts: Alert[]; onApprove: (id: string) => void; onReject: (id: string) => void; blocked: number;
 }) => {
   const pending = alerts.filter(a => a.status === 'pending');
-  const safePending    = pending.filter(a => a.alertType === 'safe').length;
+  const safePending = pending.filter(a => a.alertType === 'safe').length;
   const flaggedPending = pending.filter(a => a.alertType === 'flagged').length;
 
   return (
@@ -264,8 +268,8 @@ export const AlertJail = memo(({ alerts, onApprove, onReject, blocked }: {
         {pending.length === 0 ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: '12px' }}>
             <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-              <path d="M16 3 L28 8.5V18c0 6-5 10.5-12 12C7 28.5 2 24 2 18V8.5L16 3z" stroke="#1A2520" strokeWidth="1.5"/>
-              <path d="M11 16l3 3 7-7" stroke="#1A2520" strokeWidth="1.5" strokeLinecap="round"/>
+              <path d="M16 3 L28 8.5V18c0 6-5 10.5-12 12C7 28.5 2 24 2 18V8.5L16 3z" stroke="#1A2520" strokeWidth="1.5" />
+              <path d="M11 16l3 3 7-7" stroke="#1A2520" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
             <span style={{ fontFamily: 'JetBrains Mono', fontSize: '11px', color: '#1A2520', letterSpacing: '0.1em' }}>ALL CLEAR</span>
           </div>

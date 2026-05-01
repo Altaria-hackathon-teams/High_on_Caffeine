@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { PageTransition } from '../components/PageTransition';
 import { RiskScoreGauge, LayerStatusRow } from '../components/Gauges';
@@ -109,7 +109,7 @@ export const DashboardPage: React.FC = () => {
   const [ethSecured, setEthSecured] = useState(0);
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [loadingDemo, setLoadingDemo] = useState<'safe' | 'attack' | null>(null);
-  const [lastApproveTx, setLastApproveTx] = useState<{hash: string; url: string} | null>(null);
+  const [lastApproveTx, setLastApproveTx] = useState<{ hash: string; url: string } | null>(null);
 
   // Track known transaction timestamps to avoid duplicates
   const knownTxIds = useRef<Set<string>>(new Set());
@@ -169,7 +169,7 @@ export const DashboardPage: React.FC = () => {
     poll();
     const id = setInterval(poll, 5000);
     return () => { cancelled = true; clearInterval(id); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ── Polling: flagged/all intercepted transactions ─────────────────────────
@@ -236,10 +236,10 @@ export const DashboardPage: React.FC = () => {
   const handleReject = useCallback(async (id: string) => {
     const index = parseInt(id.split('-')[1], 10);
     if (isNaN(index)) return;
-    
+
     setAlerts(prev => prev.map(a => a.id === id ? { ...a, status: 'rejected' } : a));
     setBlocked(b => b + 1);
-    
+
     try {
       console.log(`Sending reject for index ${index}`);
       const res = await fetch(`${AGENTGUARD_API}/decision`, {
@@ -289,14 +289,14 @@ export const DashboardPage: React.FC = () => {
         {/* ── NAVBAR ── */}
         <nav style={{ position: 'fixed', top: 0, left: 0, right: 0, height: '60px', background: 'rgba(6, 8, 9, 0.85)', backdropFilter: 'blur(24px)', borderBottom: '1px solid rgba(255, 255, 255, 0.06)', display: 'flex', alignItems: 'center', padding: '0 20px', gap: '16px', zIndex: 100, flexShrink: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2L4 5.5V12c0 4.5 3.2 8.5 8 9.8C16.8 20.5 20 16.5 20 12V5.5L12 2z" stroke="#00FF88" strokeWidth="1.5"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2L4 5.5V12c0 4.5 3.2 8.5 8 9.8C16.8 20.5 20 16.5 20 12V5.5L12 2z" stroke="#00FF88" strokeWidth="1.5" /></svg>
             <span className="section-header" style={{ letterSpacing: '0.15em' }}>AGENTGUARD</span>
           </div>
-          <div style={{ width: '1px', height: '20px', background: 'rgba(255, 255, 255, 0.1)' }}/>
+          <div style={{ width: '1px', height: '20px', background: 'rgba(255, 255, 255, 0.1)' }} />
           <span className="data-text">{agentName}</span>
-          <div style={{ width: '1px', height: '20px', background: 'rgba(255, 255, 255, 0.1)' }}/>
+          <div style={{ width: '1px', height: '20px', background: 'rgba(255, 255, 255, 0.1)' }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: statusColor, animation: backendOnline ? 'pulse-dot 1.5s ease-in-out infinite' : 'none' }}/>
+            <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: statusColor, animation: backendOnline ? 'pulse-dot 1.5s ease-in-out infinite' : 'none' }} />
             <span style={{ fontFamily: 'JetBrains Mono', fontSize: '10px', color: statusColor, letterSpacing: '0.1em' }}>{statusLabel}</span>
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -324,8 +324,8 @@ export const DashboardPage: React.FC = () => {
           >
             {loadingDemo === 'attack' ? '⟳ RUNNING...' : '⚠ ATTACK DEMO'}
           </button>
-          <div style={{ width: '1px', height: '20px', background: 'rgba(255,255,255,0.06)', margin: '0 4px' }}/>
-          
+          <div style={{ width: '1px', height: '20px', background: 'rgba(255,255,255,0.06)', margin: '0 4px' }} />
+
           {loadingDemo && (
             <span style={{ fontFamily: 'JetBrains Mono', fontSize: '9px', color: '#445060', animation: 'pulse-dot 1.5s ease-in-out infinite' }}>
               AI agent running...
@@ -380,7 +380,7 @@ export const DashboardPage: React.FC = () => {
         {/* ── STATUS BAR ── */}
         <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, height: '40px', background: 'rgba(6, 8, 9, 0.85)', backdropFilter: 'blur(24px)', borderTop: '1px solid rgba(255, 255, 255, 0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 20px', zIndex: 100 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#00FF88', animation: 'pulse-dot 1.5s ease-in-out infinite' }}/>
+            <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#00FF88', animation: 'pulse-dot 1.5s ease-in-out infinite' }} />
             <span className="status-bar-text">PROTECTING 1 AGENT</span>
           </div>
           <span className="status-bar-text">{ethSecured.toFixed(4)} ETH SECURED</span>

@@ -15,12 +15,12 @@ export const RiskScoreGauge = memo(({ score }: RiskGaugeProps) => {
       <svg width="200" height="120" viewBox="0 0 200 120">
         {/* Track */}
         <path d={`M ${cx - R} ${cy} A ${R} ${R} 0 0 1 ${cx + R} ${cy}`}
-          fill="none" stroke="rgba(255, 255, 255, 0.1)" strokeWidth="10" strokeLinecap="round"/>
+          fill="none" stroke="rgba(255, 255, 255, 0.1)" strokeWidth="10" strokeLinecap="round" />
         {/* Fill — stroke-dashoffset only */}
         <path d={`M ${cx - R} ${cy} A ${R} ${R} 0 0 1 ${cx + R} ${cy}`}
           fill="none" stroke={color} strokeWidth="10" strokeLinecap="round"
           strokeDasharray={circ} strokeDashoffset={offset}
-          style={{ transition: 'stroke-dashoffset 0.6s ease, stroke 0.4s ease' }}/>
+          style={{ transition: 'stroke-dashoffset 0.6s ease, stroke 0.4s ease' }} />
         {/* Score */}
         <text x={cx} y={cy - 10} textAnchor="middle" fill={color}
           fontFamily="JetBrains Mono" fontSize="52" fontWeight="700">{clamp}</text>
@@ -72,7 +72,7 @@ export const LayerStatusRow = memo(({ layer, shortName, status, lastRunMs }: Lay
     <div ref={rowRef} className="layer-row" style={{ opacity: isSkipped ? 0.45 : 1 }}>
       <span style={{ fontFamily: 'JetBrains Mono', fontSize: '13px', color: '#D0D8E0', fontWeight: 600, width: '24px' }}>L{layer}</span>
       <span style={{ fontFamily: 'JetBrains Mono', fontSize: '13px', color: (isSkipped || isIdle) ? '#445060' : '#FFFFFF', flex: 1 }}>{displayName}</span>
-      <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: color, flexShrink: 0 }}/>
+      <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: color, flexShrink: 0 }} />
       <span style={{ fontFamily: 'JetBrains Mono', fontSize: '12px', color, fontWeight: 700 }}>
         {label}
       </span>
