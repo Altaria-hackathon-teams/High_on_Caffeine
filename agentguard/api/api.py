@@ -16,6 +16,7 @@ from middleware.middleware import (
     intercept,
 )
 from middleware.transaction_history import get_history, clear_history
+from middleware.rules_engine import config
 from agent.agent import run_safe_demo, run_attack_demo
 
 # Import web3_connector via explicit path (avoids pip `web3` package conflict)
@@ -176,6 +177,55 @@ def trigger_attack_demo():
         return {"success": True, "message": "Attack demo completed — check /flagged for FLAGGED", "result": str(result)}
     except Exception as e:
         return {"success": False, "error": str(e)}
+
+
+@app.post("/update-constitution")
+async def update_constitution(constitution_data: dict):
+    try:
+        blocked = constitution_data.get(
+            "blocked_functions", []
+        )
+        flagged = constitution_data.get(
+            "flagged_functions", []
+        )
+        constitution_text = constitution_data.get(
+            "constitution_text", ""
+        )
+        
+        if "hard_rules" in config:
+            config["hard_rules"]["blocked_functions"] = blocked
+            config["hard_rules"]["flagged_risk_functions"] = flagged
+        elif "rules" in config:
+            config["rules"]["blocked_functions"] = blocked
+            config["rules"]["flagged_risk_functions"] = flagged
+        else:
+            config["blocked_functions"] = blocked
+            config["flagged_risk_functions"] = flagged
+        
+        for key in ["agent_constitution", "constitution", 
+                    "constitution_text"]:
+            if key in config:
+                config[key] = constitution_text
+                break
+        
+        config["auto_generated"] = True
+        
+        return {
+            "success": True,
+            "message": (
+                f"Constitution updated. "
+                f"{len(blocked)} functions blocked, "
+                f"{len(flagged)} flagged."
+            ),
+            "blocked_functions": blocked,
+            "flagged_functions": flagged
+        }
+    
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Update failed: {str(e)}"
+        )
 
 
 @app.post("/reset")

@@ -97,6 +97,26 @@ def _get_solc() -> str | None:
     return _SOLC_EXE  # type: ignore[return-value]
 
 
+def remap_severity(slither_severity: str, check_name: str) -> str:
+    FORCE_MEDIUM = [
+        "reentrancy-benign", "reentrancy-events", "calls-loop",
+        "divide-before-multiply", "tautology", "boolean-equality",
+        "tx-origin", "suicidal", "arbitrary-send-eth",
+        "controlled-delegatecall", "weak-prng", "block-timestamp",
+        "msg-value-loop", "dangerous-strict-equalities",
+        "constant-function-asm", "uninitialized-local"
+    ]
+    FORCE_HIGH = [
+        "reentrancy-eth", "controlled-array-length",
+        "delegatecall-loop", "msg-value-loop"
+    ]
+    
+    if check_name in FORCE_MEDIUM:
+        return "MEDIUM"
+    if check_name in FORCE_HIGH:
+        return "HIGH"
+    return slither_severity
+
 # ── Slither via Python API ────────────────────────────────────────────────────
 
 def run_slither(solidity_code: str) -> tuple[list[dict], str | None]:
@@ -147,8 +167,11 @@ def run_slither(solidity_code: str) -> tuple[list[dict], str | None]:
             for r in group:
                 r = dict(r)    # convert OrderedDict to plain dict
 
+                check_name = r.get("check", "Unknown")
                 impact = str(r.get("impact", "Informational"))
                 sev = _SLITHER_SEV.get(impact, "INFO")
+                sev = remap_severity(sev, check_name)
+                
                 desc = r.get("description", "").strip()
                 elements = r.get("elements", [])
 
@@ -168,11 +191,12 @@ def run_slither(solidity_code: str) -> tuple[list[dict], str | None]:
                 findings.append({
                     "tool":            "slither",
                     "category":        sev,
-                    "name":            r.get("check", "Unknown").replace("-", " ").title(),
+                    "name":            check_name.replace("-", " ").title(),
                     "description":     desc,
                     "impact":          f"Confidence: {r.get('confidence', 'Unknown')}. {desc[:250]}",
                     "vulnerable_code": snippet,
                     "line_numbers":    lines,
+                    "elements":        elements,
                 })
 
         return findings, None

@@ -23,6 +23,33 @@ def check_hard_rules(action: dict) -> tuple:
         ("BLOCKED", "reason why it was blocked")
     """
 
+    # AUTO-GENERATED RULE — PhantomAudit blocked functions
+    # This check runs before all other rules
+    try:
+        blocked = (
+            config.get("blocked_functions", []) or
+            config.get("hard_rules", {}).get(
+                "blocked_functions", []
+            ) or
+            config.get("rules", {}).get(
+                "blocked_functions", []
+            )
+        )
+        
+        action_function = action.get("function", "")
+        
+        if blocked and action_function in blocked:
+            return (
+                "BLOCKED",
+                f"{action_function}() is permanently blocked. "
+                f"PhantomAudit detected a critical vulnerability "
+                f"in this function. Auto-generated rule from "
+                f"security scan."
+            )
+    except Exception:
+        pass
+    # END AUTO-GENERATED RULE
+
     # ── Rule 1: Value Cap ──────────────────────────────
     # check if transaction value exceeds the maximum allowed
     value = action.get("value_eth", 0)

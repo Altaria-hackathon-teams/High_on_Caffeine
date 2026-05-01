@@ -28,6 +28,7 @@ from scanner import scan_contract
 from blockchain import issue_certificate, get_certificate, is_connected
 from pdf_report import generate_pdf_report
 from audit_cache import get_cached, store_result
+from constitution_bridge import generate_constitution_from_scan
 
 # ── App setup ─────────────────────────────────────────────────────────────────
 
@@ -234,6 +235,39 @@ async def generate_report(request: ReportRequest):
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"PDF generation failed: {exc}") from exc
 
+
+@app.post("/generate-constitution")
+async def generate_constitution_endpoint(
+    scan_results: dict
+):
+    try:
+        if not scan_results:
+            raise HTTPException(
+                status_code=400,
+                detail="scan_results body is required"
+            )
+        
+        constitution = generate_constitution_from_scan(
+            scan_results
+        )
+        
+        return {
+            "success": True,
+            "constitution": constitution,
+            "blocked_count": len(
+                constitution["blocked_functions"]
+            ),
+            "flagged_count": len(
+                constitution["flagged_functions"]
+            ),
+            "message": constitution["summary"]
+        }
+    
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Constitution generation failed: {str(e)}"
+        )
 
 # ── Entry point ───────────────────────────────────────────────────────────────
 
