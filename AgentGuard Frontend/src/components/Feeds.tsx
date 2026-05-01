@@ -16,10 +16,11 @@ function fmtETH(v: number) {
 // ─── TransactionRow ─────────────────────────────────────────────────────────
 
 export const TransactionRow = memo(({ tx, style }: { tx: Transaction; style: React.CSSProperties }) => {
-  const isPending = tx.status === 'pending' as string;
-  const isFlagged = tx.status === 'flagged' || tx.status === 'blocked';
-  const borderColor = isPending ? '#FFAA00' : isFlagged ? '#FF3B3B' : 'transparent';
-  const bg = isPending ? 'rgba(255,170,0,0.04)' : isFlagged ? 'rgba(255,59,59,0.04)' : 'transparent';
+  const isPending = tx.status === 'pending';
+  const isBlocked = tx.status === 'blocked';
+  const isFlagged = tx.status === 'flagged';
+  const borderColor = isPending ? '#FFAA00' : isBlocked ? '#FF3B3B' : isFlagged ? '#F59E0B' : 'transparent';
+  const bg = isPending ? 'rgba(255,170,0,0.04)' : (isBlocked || isFlagged) ? 'rgba(255,59,59,0.04)' : 'transparent';
 
   return (
     <div style={{
@@ -47,9 +48,9 @@ export const TransactionRow = memo(({ tx, style }: { tx: Transaction; style: Rea
       </span>
       <span style={{
         fontFamily: 'JetBrains Mono', fontSize: '10px', fontWeight: 700, flexShrink: 0,
-        color: isPending ? '#FFAA00' : isFlagged ? '#FF3B3B' : '#00FF88'
+        color: isPending ? '#FFAA00' : isBlocked ? '#FF3B3B' : isFlagged ? '#F59E0B' : '#00FF88'
       }}>
-        {isPending ? '⏳ WAIT' : isFlagged ? '⚠ FLAG' : '✓ PASS'}
+        {isPending ? '⏳ WAIT' : isBlocked ? '🛑 BLOCK' : isFlagged ? '⚠ FLAG' : '✓ PASS'}
       </span>
     </div>
   );

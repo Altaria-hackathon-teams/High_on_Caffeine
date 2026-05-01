@@ -11,17 +11,26 @@ import type { Transaction, Alert, SecurityLayer } from '../types';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mapApiTxToTransaction(apiTx: any, index: number): Transaction {
   const verdict = apiTx.final_verdict;
+  const isResolved = apiTx.jail_status === 'resolved';
   const isFlagged = verdict === 'FLAGGED';
   const isPending = verdict === 'PENDING_APPROVAL';
   const fn: string = apiTx.action?.function ?? 'CALL';
   const contract: string = apiTx.action?.contract ?? '0x0000000000000000000000000000000000000000';
+  
+  let status: Transaction['status'] = 'pass';
+  if (isResolved) {
+    status = apiTx.human_decision === 'reject' ? 'blocked' : 'pass';
+  } else {
+    status = verdict === 'PASS' ? 'pass' : isFlagged ? 'flagged' : isPending ? 'pending' : 'pass';
+  }
+
   return {
     id: `tx-${index}-${apiTx.timestamp ?? Date.now()}`,
     timestamp: new Date(apiTx.timestamp ?? Date.now()),
     actionType: fn.toUpperCase().slice(0, 12),
     targetContract: contract,
     value: apiTx.action?.value_eth ?? 0,
-    status: isFlagged ? 'flagged' : isPending ? 'pending' as any : 'pass',
+    status,
     riskScore: apiTx.risk_score ?? apiTx.layer2?.risk_score ?? 0,
     protocol: contract.slice(0, 10) + '...',
   };
@@ -152,8 +161,6 @@ export const DashboardPage: React.FC = () => {
         });
         if (newTxs.length > 0) {
           setTransactions(prev => [...newTxs, ...prev].slice(0, 200));
-          const added = newTxs.reduce((sum, tx) => sum + tx.value, 0);
-          setEthSecured(e => parseFloat((e + added).toFixed(6)));
         }
       } catch { /* silently handle */ }
     };
@@ -176,10 +183,11 @@ export const DashboardPage: React.FC = () => {
         const flaggedList = data.flagged ?? [];
         const mappedAlerts: Alert[] = flaggedList.map(mapFlaggedToAlert);
         setAlerts(mappedAlerts);
-        setBlocked(flaggedList.filter((f) => f.jail_status === 'resolved' && f.human_decision === 'reject').length);
+        const rejectedList = flaggedList.filter((f: any) => f.jail_status === 'resolved' && f.human_decision === 'reject');
+        setBlocked(rejectedList.length);
+        const securedEth = rejectedList.reduce((sum: number, f: any) => sum + (f.action?.value_eth ?? 0), 0);
+        setEthSecured(parseFloat(securedEth.toFixed(6)));
         if (flaggedList.length > 0) setLayers(deriveLayersFromLatestTx(flaggedList[flaggedList.length - 1]));
-        const allIntercepted: Transaction[] = flaggedList.map((tx, i) => mapApiTxToTransaction(tx, i + 10000));
-        setTransactions(allIntercepted.slice(0, 200).reverse());
       } catch { /* silently handle */ }
     };
     poll();
